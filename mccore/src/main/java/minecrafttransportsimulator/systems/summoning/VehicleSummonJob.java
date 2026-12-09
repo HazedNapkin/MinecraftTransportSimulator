@@ -309,8 +309,12 @@ final class VehicleSummonJob {
                 return true;
             }
             if (!flightTimedOut && ++flightTicks > FLIGHT_TIMEOUT) {
-                //Taking too long, likely blocked.  Hold where it is while we find somewhere on the ground for it.
                 flightTimedOut = true;
+                if (driveOnly) {
+                    //It was nearby, so it's never teleported.  Leave it where it's got to: on the ground, or held in the air.
+                    return stopFlightWhereItIs(player);
+                }
+                //Taking too long, likely blocked.  Hold where it is while we find somewhere on the ground for it.
                 vehicle.flyTo(vehicle.getPosition().copy(), FLY_SPEED);
                 frontAngle = getLookAngle(player);
                 startSpotSearch(player.getPosition(), SpotPurpose.FLIGHT_TIMEOUT);
@@ -585,6 +589,10 @@ final class VehicleSummonJob {
                 return true;
             }
             case FLIGHT_TIMEOUT: {
+                if (driveOnly) {
+                    //Never searched for a nearby one, but in case: it's never teleported.
+                    return stopFlightWhereItIs(player);
+                }
                 //Stop the flight before saving the aircraft to move it, or it'd fly back to its old target once placed.
                 vehicle.stopFlight();
                 if (spot != null) {
@@ -1044,6 +1052,12 @@ final class VehicleSummonJob {
         Point3D playerPosition = player.getPosition();
         landingChecker = new PoseChecker(new TerrainMap(world.getTerrain()), shape);
         cruiseY = getCruiseHeight(playerPosition);
+        if (driveOnly && !hasRoomToClimb()) {
+            //Nearby under a roof.  It can't be teleported out, so it can't come.
+            park();
+            message(player, LanguageSystem.INTERACT_PHONE_NOROOMABOVE);
+            return true;
+        }
         vehicle.startEngines(true);
         //A new call takes over from any earlier one that left it in the sky.
         vehicle.clearHold();
@@ -1064,6 +1078,44 @@ final class VehicleSummonJob {
             setPhase(Phase.CLIMB);
         }
         return false;
+    }
+
+    /**
+     * True if the aircraft has room to climb straight up from where it is to cruiseY: every block column it covers is
+     * clear from just above the ground up to where its top will be.  One question of the world for each column.
+     */
+    private boolean hasRoomToClimb() {
+        Point3D position = vehicle.getPosition();
+        double climb = cruiseY - position.y;
+        if (climb <= 0) {
+            return true;
+        }
+        double ground = position.y - shape.groundOffset();
+        int y = (int) Math.floor(ground);
+        double above = ground - y;
+        for (VehicleShape.Column column : shape.getFootprint(position.x, position.z, vehicle.getYaw())) {
+            if (!landingChecker.terrain.isClear(column.x, y, column.z, above + Math.max(column.low, PoseChecker.PARKING_CLEARANCE), above + column.high + climb)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Ends a flight that's taken too long without moving the aircraft: parked if it's on the ground, else held in the
+     * air where it is until a player gets in.  For one that was nearby, which is never teleported.
+     */
+    private boolean stopFlightWhereItIs(ISummonPlayer player) {
+        if (vehicle.hasWheelsDown()) {
+            vehicle.stopFlight();
+            vehicle.setGearUp(false);
+            park();
+        } else {
+            vehicle.holdInAir();
+            stopControls();
+        }
+        message(player, LanguageSystem.INTERACT_PHONE_FLIGHTSTOPPED);
+        return true;
     }
 
     private boolean fly(ISummonPlayer player) {

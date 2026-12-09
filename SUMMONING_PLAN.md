@@ -291,6 +291,8 @@ During `DESCEND` nothing checks whether a player has walked under the landing sp
 
 A nearby (`driveOnly`) fly-in aircraft climbs straight up from where it is without checking above it, pushes into any roof until `FLIGHT_TIMEOUT`, and is then teleported by the `FLIGHT_TIMEOUT` spot search, breaking the rule that a nearby vehicle is never teleported. Check the column above its footprint before climbing; if blocked, refuse with a new message. Make the `FLIGHT_TIMEOUT` path respect `driveOnly`.
 
+**Done (2026-12-10), unverified in game.** Before a nearby aircraft climbs, `hasRoomToClimb()` asks the flight's `TerrainMap` whether each block column of its footprint is clear from just above the ground to where its top will be at cruise height: one `isClear` per column. If not, it stays parked and says `INTERACT_PHONE_NOROOMABOVE`. A nearby aircraft whose flight times out is no longer teleported: it's parked if its wheels are down, else held in the air where it is, and says `INTERACT_PHONE_FLIGHTSTOPPED`; the `FLIGHT_TIMEOUT` spot search also refuses to teleport one. Tested in `VehicleSummonJobTest` with the made-up vehicle, which doesn't really fly: flight itself is still untested. Left open: the cruise height is worked out round the player only, so a nearby aircraft's path over from where it is isn't checked for taller things on the way.
+
 ### 11.4 Tell a caller whose call was taken over
 
 `VehicleSummonManager.handleAction` cancels an existing job silently when another player calls, stops or removes the same vehicle. Tell the first caller, with a new message, when it is someone else.

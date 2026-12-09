@@ -373,6 +373,46 @@ public class VehicleSummonJobTest {
         call.checkSafe();
     }
 
+    //-----NEARBY AIRCRAFT-----
+
+    /**Flat open ground with the player in the middle, and an aircraft that flies in close enough to fly over from where it is, under a roof if set.**/
+    private static Call nearbyAircraft(boolean roofed) {
+        FakeTerrain terrain = FakeTerrain.flat(150);
+        if (roofed) {
+            terrain.fill((int) NEAR - 5, 5, -5, (int) NEAR + 5, 5, 5);
+        }
+        FakeSummonWorld world = new FakeSummonWorld(terrain);
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        FakeSummonVehicle vehicle = world.addVehicle(car(), NEAR + 0.5, 0.5, 0);
+        vehicle.aircraft = true;
+        vehicle.flyIn = true;
+        return new Call(world, player, vehicle);
+    }
+
+    @Test
+    public void nearbyAircraftUnderARoofDoesntTakeOff() {
+        Call call = nearbyAircraft(true);
+        call.finish();
+        assertFalse("climbed", call.phasesSeen.contains(Phase.CLIMB));
+        assertEquals("teleports", 0, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_NOROOMABOVE);
+        assertFalse("flown", call.vehicle().isFlown());
+        call.checkSafe();
+    }
+
+    @Test
+    public void nearbyAircraftThatRunsOutOfTimeIsntTeleported() {
+        //The made-up vehicle doesn't fly, so it never gets up to cruising height and the flight times out.
+        Call call = nearbyAircraft(false);
+        call.finish();
+        assertTrue("climbed", call.phasesSeen.contains(Phase.CLIMB));
+        assertFalse("looked for somewhere to put it", call.phasesSeen.contains(Phase.FIND_SPOT));
+        assertEquals("teleports", 0, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_FLIGHTSTOPPED);
+        assertTrue("held in the air", call.vehicle().held);
+        assertEquals("vehicles", 1, call.world.count(call.vehicleID));
+    }
+
     //-----CUT OFF-----
 
     /**Sets up a call and runs it to the phase, ready to be cut off there.**/

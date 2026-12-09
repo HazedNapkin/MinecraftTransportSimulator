@@ -291,6 +291,8 @@ A nearby (`driveOnly`) fly-in aircraft climbs straight up from where it is witho
 
 ### 11.4 Tell a caller whose call was taken over
 
+**Done (2026-12-10), unverified in game.** `VehicleSummonManager.endCall` tells the first caller `INTERACT_PHONE_OTHERCALLER` when another player calls, stops or removes the vehicle; the same player calling again stays silent. Tested in `VehicleSummonManagerTest`.
+
 `VehicleSummonManager.handleAction` cancels an existing job silently when another player calls, stops or removes the same vehicle. Tell the first caller, with a new message, when it is someone else.
 
 ### 11.5 Calls across dimensions

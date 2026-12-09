@@ -149,8 +149,8 @@ final class VehicleSummonJob {
 
     final UUID vehicleID;
     final ISummonWorld world;
-    private final UUID playerID;
-    private final String name;
+    final UUID playerID;
+    final String name;
     private Phase phase = Phase.LOCATE;
     private int phaseTicks;
     /**How long this tick's searches may take, in nanoseconds, as shared out by {@link VehicleSummonManager}.**/

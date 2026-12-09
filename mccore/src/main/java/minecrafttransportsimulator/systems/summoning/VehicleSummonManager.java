@@ -62,26 +62,48 @@ public final class VehicleSummonManager {
             return;
         }
 
-        VehicleSummonJob existing = jobs.remove(vehicleID);
-        if (existing != null) {
-            existing.cancel();
-        }
         switch (action) {
             case SUMMON: {
-                jobs.put(vehicleID, new VehicleSummonJob(getSummonWorld(world), player.getID(), vehicleID, entry.name));
+                startCall(getSummonWorld(world), player.getID(), vehicleID, entry.name);
                 break;
             }
             case STOP: {
+                VehicleSummonJob existing = endCall(vehicleID, player.getID());
                 VehiclePhone.message(player, existing != null ? LanguageSystem.INTERACT_PHONE_CANCELLED : LanguageSystem.INTERACT_PHONE_NOTCALLED, entry.name);
                 break;
             }
             case REMOVE: {
+                endCall(vehicleID, player.getID());
                 entries.remove(entry);
                 VehiclePhone.setEntries(stack, entries);
                 VehiclePhone.message(player, LanguageSystem.INTERACT_PHONE_REMOVED, entry.name);
                 break;
             }
         }
+    }
+
+    /**Starts a call to the vehicle for the player, in place of any call it's already on.**/
+    static void startCall(ISummonWorld world, UUID playerID, UUID vehicleID, String name) {
+        endCall(vehicleID, playerID);
+        jobs.put(vehicleID, new VehicleSummonJob(world, playerID, vehicleID, name));
+    }
+
+    /**
+     * Ends any call the vehicle is on, for the player with the ID calling, stopping or removing it.  If someone else
+     * made that call, tells them it's over, as otherwise their vehicle just stops.  Returns the call ended, or null.
+     */
+    static VehicleSummonJob endCall(UUID vehicleID, UUID byPlayerID) {
+        VehicleSummonJob existing = jobs.remove(vehicleID);
+        if (existing != null) {
+            existing.cancel();
+            if (!existing.playerID.equals(byPlayerID)) {
+                ISummonPlayer caller = existing.world.getPlayer(existing.playerID);
+                if (caller != null) {
+                    caller.message(LanguageSystem.INTERACT_PHONE_OTHERCALLER, existing.name);
+                }
+            }
+        }
+        return existing;
     }
 
     /**Called at the start of every server tick for each world.**/

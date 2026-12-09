@@ -37,6 +37,9 @@ public interface IDrivenVehicle {
     /**How it steers.  Worked out afresh each call, so keep it.**/
     VehicleKinematics getKinematics();
 
+    /**A name for its kind, the same for every vehicle of the kind, for remembering how the kind drives: see {@link DriveMemory}.**/
+    String getKind();
+
     /**Whoever is riding anywhere in it, or null if no one is.**/
     UUID getRiderID();
 

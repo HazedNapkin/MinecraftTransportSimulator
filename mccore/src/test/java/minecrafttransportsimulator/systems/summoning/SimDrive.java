@@ -3,6 +3,7 @@ package minecrafttransportsimulator.systems.summoning;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
+import minecrafttransportsimulator.systems.navigation.DriveMemory;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
@@ -56,6 +57,12 @@ final class SimDrive {
         double sideOffset;
         double yawOffset;
         double cruiseSpeed = SummonScenarios.getCruiseSpeed();
+        /**
+         * What earlier drives have learnt of how vehicles brake and coast, to plan how hard to brake from as the job
+         * does, and to remember what this one learns in, under the kind's name, or null to start afresh.
+         */
+        DriveMemory memory;
+        String kind = "";
         /**Where to print what happens each tick, for working out why a drive went as it did, or null not to.**/
         java.io.PrintStream trace;
     }
@@ -113,11 +120,12 @@ final class SimDrive {
         SpeedProfile.Settings profileSettings = new SpeedProfile.Settings();
         profileSettings.cruiseSpeed = setup.cruiseSpeed;
         profileSettings.steeringMargin = VehicleSummonJob.TURN_RADIUS_MARGIN;
-        profileSettings.braking = VehicleSummonJob.BRAKING;
+        double plannedBraking = setup.memory != null ? setup.memory.getPlannedBraking(setup.kind, VehicleSummonJob.BRAKING) : VehicleSummonJob.BRAKING;
+        profileSettings.braking = plannedBraking;
         profileSettings.minSpeed = VehicleSummonJob.MIN_SPEED;
         SpeedProfile profile = SpeedProfile.plan(route, kinematics, profileSettings, route.placed ? Double.MAX_VALUE : 0);
         PathTracker.Settings trackerSettings = new PathTracker.Settings();
-        trackerSettings.braking = VehicleSummonJob.BRAKING;
+        trackerSettings.braking = plannedBraking;
         PathTracker tracker = new PathTracker(route, profile, kinematics, trackerSettings);
 
         //A placed vehicle sets off already moving at the speed planned for there, its engine just started, in neutral.
@@ -130,7 +138,7 @@ final class SimDrive {
         PoseChecker checker = setup.terrain != null ? new PoseChecker(new TerrainMap(setup.terrain), setup.shape) : null;
         ArrivalPlanner gaps = setup.player != null ? new ArrivalPlanner(new PoseChecker(new TerrainMap(setup.terrain != null ? setup.terrain : FakeTerrain.flat(1)), setup.shape), new ArrivalPlanner.Settings(), setup.player, 0) : null;
         int groundY = start.y;
-        DriveControls driver = new DriveControls(VehicleSummonJob.BRAKING);
+        DriveControls driver = new DriveControls(plannedBraking);
         double sentRudder = DriveControls.getStartRudder(route, kinematics, vehicle.getSpeed());
         tracker.setRudder(sentRudder);
         double sentThrottle = 0;
@@ -218,6 +226,9 @@ final class SimDrive {
             }
         }
         result.seconds = ticks * SimVehicle.TICK;
+        if (setup.memory != null) {
+            setup.memory.remember(setup.kind, driver);
+        }
 
         //Parked: the controls are let go of and the parking brake's put on, and it rolls to rest.
         result.parkSpeed = vehicle.getSpeed();

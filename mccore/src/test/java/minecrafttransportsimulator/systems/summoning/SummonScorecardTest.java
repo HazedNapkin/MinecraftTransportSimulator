@@ -14,6 +14,7 @@ import java.util.Map;
 import org.junit.Test;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
+import minecrafttransportsimulator.systems.navigation.DriveMemory;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
@@ -175,6 +176,11 @@ public class SummonScorecardTest {
             for (boolean placed : new boolean[] { true, false }) {
                 scoreDrive(scorecard, "stop/" + stop.name + (placed ? "/placed" : "/standing"), stop.drive(placed));
             }
+            //Placed again, starting from what the first drive learnt of its brakes and coasting, as the next call does.
+            SimDrive.Setup setup = new SimDrive.Setup();
+            setup.memory = new DriveMemory();
+            SimDrive.run(getStraightRoute(30, true), stop.kinematics, stop.dynamics, setup);
+            scoreDrive(scorecard, "stop/" + stop.name + "/again", SimDrive.run(getStraightRoute(30, true), stop.kinematics, stop.dynamics, setup));
         }
     }
 

@@ -69,6 +69,13 @@ public final class DriveControls {
     public static final double BRAKING_MEMORY = 0.97;
     public static final double BRAKING_PRIOR = 0.5;
     /**
+     * How much it must have measured before what it's learnt is worth remembering for another drive, as
+     * {@link DriveMemory} does: braking in ticks at full brake, and coasting in ticks.  A few ticks of firm braking, or
+     * half a second of rolling.
+     */
+    public static final double MIN_LEARNT_BRAKING = 2;
+    public static final int MIN_LEARNT_COASTING = 10;
+    /**
      * How many ticks after letting go of the throttle before it measures, as the engine takes a moment to stop
      * pushing, how fast it must be going to measure, in m/s, and the least brake it measures from.
      */
@@ -129,6 +136,9 @@ public final class DriveControls {
     private double brakingSum = INITIAL_BRAKING * BRAKING_PRIOR;
     private double brakingWeight = BRAKING_PRIOR;
     private double coasting = INITIAL_COASTING;
+    /**How much it's measured of braking, in ticks at full brake, and of coasting, in ticks, this drive.**/
+    private double brakingMeasured;
+    private int coastingMeasured;
     /**The throttle it's found it needs to keep to the speed, without the part for how far off it is right now.**/
     private double throttleTrim = INITIAL_THROTTLE;
     /**What it did last tick, and how fast it was going then, to learn from.**/
@@ -158,6 +168,25 @@ public final class DriveControls {
     /**What it's learnt the vehicle slows by on its own, with neither pedal down, in m/s per second.**/
     public double getCoasting() {
         return coasting;
+    }
+
+    /**True if it's measured enough of the vehicle's braking this drive for what it's learnt to be worth remembering.**/
+    public boolean hasLearntBraking() {
+        return brakingMeasured >= MIN_LEARNT_BRAKING;
+    }
+
+    /**True if it's measured enough of the vehicle slowing on its own this drive for what it's learnt to be worth remembering.**/
+    public boolean hasLearntCoasting() {
+        return coastingMeasured >= MIN_LEARNT_COASTING;
+    }
+
+    /**
+     * How hard to plan to brake, in m/s per second, for a vehicle that full brakes and slowing on its own slow by
+     * braking and coasting: what's planned, unless it can't count on that.  As it's counted on in deciding when to start
+     * stopping, so a drive planned with it starts stopping in time.
+     */
+    public static double getPlannedBraking(double planned, double braking, double coasting) {
+        return Math.min(planned, Math.max(MIN_BRAKING, STOPPING_BRAKING_FRACTION * (braking + coasting)));
     }
 
     /**
@@ -250,8 +279,10 @@ public final class DriveControls {
             brakingSum = brakingSum * BRAKING_MEMORY + lastBrake * (slowing - coasting);
             brakingWeight = brakingWeight * BRAKING_MEMORY + lastBrake * lastBrake;
             braking = Math.max(MIN_BRAKING, Math.min(MAX_BRAKING, brakingSum / brakingWeight));
+            brakingMeasured += lastBrake * lastBrake;
         } else if (lastBrake == 0) {
             coasting = Math.max(-MAX_COASTING, Math.min(MAX_COASTING, coasting + LEARNING_RATE * (slowing - coasting)));
+            ++coastingMeasured;
         }
     }
 

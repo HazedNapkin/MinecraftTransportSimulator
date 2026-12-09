@@ -66,6 +66,8 @@ final class FakeSummonVehicle implements ISummonVehicle {
     double arrivalGap;
     /**Set to stop it moving at all, as if it had driven into something.**/
     boolean jammed;
+    /**What kind of vehicle it is, for what drives remember of it: its type's name unless set.**/
+    String kind;
 
     //Flying.
     boolean flown;
@@ -83,6 +85,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
         this.world = world;
         this.phoneID = phoneID;
         this.type = type;
+        this.kind = type.name;
         this.y = y;
         this.sim = new SimVehicle(type.dynamics, type.kinematics, x, z, yaw, speed);
         syncPose();
@@ -203,6 +206,11 @@ final class FakeSummonVehicle implements ISummonVehicle {
     @Override
     public VehicleKinematics getKinematics() {
         return type.kinematics;
+    }
+
+    @Override
+    public String getKind() {
+        return kind;
     }
 
     @Override
@@ -395,6 +403,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
 
     /**Takes on everything a real vehicle saves, as it's spawned again from a save of the other.**/
     private void copyStateFrom(FakeSummonVehicle other) {
+        kind = other.kind;
         riderID = other.riderID;
         riderIsPlayer = other.riderIsPlayer;
         keyID = other.keyID;

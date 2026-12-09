@@ -11,6 +11,7 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
+import minecrafttransportsimulator.systems.navigation.DriveMemory;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.FlightCorridor;
 import minecrafttransportsimulator.systems.navigation.GiveWay;
@@ -203,6 +204,9 @@ final class VehicleSummonJob {
     private static final double PLAYER_HEAD_CLEARANCE = 2;
     private static final int PLAYER_CLEAR_TICKS = 10;
 
+    /**What drives have learnt of how each kind of vehicle brakes and coasts, for planning how hard the next drive of the kind brakes.**/
+    private static final DriveMemory driveMemory = new DriveMemory();
+
     /**The steps of a call.  Package-private for tests.**/
     enum Phase {
         LOCATE,
@@ -242,6 +246,8 @@ final class VehicleSummonJob {
     private boolean cancelled;
 
     private ISummonVehicle vehicle;
+    /**What kind of vehicle it is, for what drives remember of it, once it's been found.**/
+    private String kind;
     private VehicleShape shape;
     private Point3D forcedChunk;
     /**True when the vehicle was already loaded and in driving range, so it must never be teleported.**/
@@ -281,6 +287,8 @@ final class VehicleSummonJob {
     private final List<double[]> obstacles = new ArrayList<>();
     /**What the driver does with the controls each tick, made afresh for each route: see {@link DriveControls}.**/
     private DriveControls driver;
+    /**How hard the route being driven was planned to brake, in m/s per second: see {@link #getPlannedBraking()}.**/
+    private double plannedBraking = BRAKING;
     /**How the drive's going, kept if summon debugging is on, else null.**/
     private SummonDriveReport driveReport;
     /**The speed to place the vehicle at the start of the route moving at, in m/s, if it's placed there.**/
@@ -459,6 +467,11 @@ final class VehicleSummonJob {
         return true;
     }
 
+    /**Forgets what drives have learnt of every kind of vehicle, for tests.**/
+    static void forgetDriving() {
+        driveMemory.clear();
+    }
+
     /**What step the call is at, for tests.**/
     Phase getPhase() {
         return phase;
@@ -589,6 +602,7 @@ final class VehicleSummonJob {
             return true;
         }
         shape = vehicle.getShape();
+        kind = vehicle.getKind();
         reportShape(player);
         planCenter = player.getPosition().copy();
         frontAngle = getLookAngle(player);
@@ -915,7 +929,8 @@ final class VehicleSummonJob {
         SpeedProfile.Settings settings = new SpeedProfile.Settings();
         settings.cruiseSpeed = getCruiseSpeed();
         settings.steeringMargin = TURN_RADIUS_MARGIN;
-        settings.braking = BRAKING;
+        plannedBraking = getPlannedBraking();
+        settings.braking = plannedBraking;
         settings.minSpeed = MIN_SPEED;
         double startSpeed;
         if (route.placed) {
@@ -925,6 +940,24 @@ final class VehicleSummonJob {
         }
         profile = SpeedProfile.plan(route, kinematics, settings, startSpeed);
         spawnSpeed = route.placed && SPAWN_MOVING ? profile.speeds[0] : 0;
+    }
+
+    /**
+     * How hard to plan to brake, in m/s per second: {@link #BRAKING}, or less if this drive or an earlier one of this
+     * kind of vehicle has found its brakes can't be counted on for that.
+     */
+    private double getPlannedBraking() {
+        if (driver != null && driver.hasLearntBraking()) {
+            return DriveControls.getPlannedBraking(BRAKING, driver.getBraking(), driver.getCoasting());
+        }
+        return driveMemory.getPlannedBraking(kind, BRAKING);
+    }
+
+    /**Remembers what the drive has learnt of how this kind of vehicle brakes and coasts, for the next drive of it.**/
+    private void rememberDriving() {
+        if (driver != null) {
+            driveMemory.remember(kind, driver);
+        }
     }
 
     /**How fast the vehicle's going, in m/s.**/
@@ -1020,7 +1053,9 @@ final class VehicleSummonJob {
         double startRudder = DriveControls.getStartRudder(route, kinematics, getSpeed());
         vehicle.setRudder(startRudder);
         startTracking(startRudder);
-        driver = new DriveControls(BRAKING);
+        //Remember what the last route's drive learnt, for planning the next, then start learning afresh.
+        rememberDriving();
+        driver = new DriveControls(plannedBraking);
         //Mark it as driven, so it's parked if this call goes without letting go, and have MTS change gear up and down
         //as it goes, as it does for automatic gearboxes, or it'd stay in first.
         vehicle.beginDriving();
@@ -1030,7 +1065,7 @@ final class VehicleSummonJob {
     /**Starts steering along the current route, from the rudder input the vehicle has, and looking out along it afresh.**/
     private void startTracking(double rudder) {
         PathTracker.Settings settings = new PathTracker.Settings();
-        settings.braking = BRAKING;
+        settings.braking = plannedBraking;
         tracker = new PathTracker(route, profile, kinematics, settings);
         tracker.setRudder(rudder);
         lastRudder = rudder;
@@ -1863,10 +1898,12 @@ final class VehicleSummonJob {
     //-----CONTROLS-----
 
     private void stopControls() {
+        rememberDriving();
         vehicle.stopControls();
     }
 
     private void park() {
+        rememberDriving();
         vehicle.park();
     }
 

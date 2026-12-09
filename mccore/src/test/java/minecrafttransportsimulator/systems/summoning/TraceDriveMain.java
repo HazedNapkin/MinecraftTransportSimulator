@@ -1,10 +1,12 @@
 package minecrafttransportsimulator.systems.summoning;
 
+import minecrafttransportsimulator.systems.navigation.DriveMemory;
 import minecrafttransportsimulator.systems.navigation.Route;
 
 /**
  * Prints a drive tick by tick, for working out why it went as it did.  Run it with a stop, as the
- * {@link SummonScorecardTest} names them without "stop/", and placed or standing: "car placed".  Or with a place and a
+ * {@link SummonScorecardTest} names them without "stop/", and placed, standing or again: "car placed".  Again drives
+ * it placed twice, the second time starting from what the first learnt, and prints the second.  Or with a place and a
  * vehicle, as {@link SummonScenarios} names them, to plan a summon there and print its drive: "bay bike", "fuzz12 car".
  *
  * @author HazedNapkin
@@ -19,10 +21,16 @@ public final class TraceDriveMain {
         SimDrive.Setup setup = new SimDrive.Setup();
         setup.trace = System.out;
         SimDrive.Result result = null;
-        if (second.equals("placed") || second.equals("standing")) {
+        if (second.equals("placed") || second.equals("standing") || second.equals("again")) {
             for (SummonScorecardTest.Stop stop : SummonScorecardTest.getStops()) {
                 if (stop.name.equals(first)) {
-                    result = SimDrive.run(SummonScorecardTest.getStraightRoute(30, second.equals("placed")), stop.kinematics, stop.dynamics, setup);
+                    if (second.equals("again")) {
+                        setup.memory = new DriveMemory();
+                        setup.trace = null;
+                        SimDrive.run(SummonScorecardTest.getStraightRoute(30, true), stop.kinematics, stop.dynamics, setup);
+                        setup.trace = System.out;
+                    }
+                    result = SimDrive.run(SummonScorecardTest.getStraightRoute(30, !second.equals("standing")), stop.kinematics, stop.dynamics, setup);
                 }
             }
         } else {

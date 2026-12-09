@@ -11,6 +11,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+import org.junit.Before;
 import org.junit.Test;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
@@ -131,6 +132,12 @@ public class VehicleSummonJobTest {
 
     private static SummonScenarios.Vehicle car() {
         return SummonScenarios.vehicle("car");
+    }
+
+    @Before
+    public void forgetDriving() {
+        //What one test's drives learn mustn't change another's.
+        VehicleSummonJob.forgetDriving();
     }
 
     /**Flat open ground with the player in the middle, and a car the distance away.**/
@@ -614,6 +621,33 @@ public class VehicleSummonJobTest {
         assertTrue("replanned", call.phasesSeen.contains(Phase.REPLAN));
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
         call.checkSafe();
+    }
+
+    //-----WEAK BRAKES-----
+
+    /**Calls a car with weak brakes from afar on open ground, and returns how far from the end of its route it came to rest.**/
+    private static double callWeakBrakedCar() {
+        SummonScenarios.Vehicle car = car();
+        SummonScenarios.Vehicle weak = new SummonScenarios.Vehicle("weakbrakes", 4.2, 1.9, 1.5, 0, 2.6, car.dynamics.copy().brakes(1.5));
+        FakeSummonWorld world = new FakeSummonWorld(FakeTerrain.flat(150));
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        FakeSummonVehicle vehicle = world.addVehicle(weak, FAR + 0.5, 0.5, 0);
+        Call call = new Call(world, player, vehicle);
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        call.checkSafe();
+        Route.Pose end = call.job.getRoute().getEnd();
+        return Math.hypot(call.vehicle().getPosition().x - end.x, call.vehicle().getPosition().z - end.z);
+    }
+
+    @Test
+    public void weakBrakesStopInTheRightPlaceTheSecondTime() {
+        //The first time it finds out its brakes are weak as it stops, too late.  The next call of the same kind of
+        //vehicle plans to brake as gently as they can.
+        double first = callWeakBrakedCar();
+        double second = callWeakBrakedCar();
+        assertTrue("first stopped " + first + " off", first > 1);
+        assertTrue("second stopped " + second + " off", second < 0.3);
     }
 
     //-----FOLLOWING THE CALLER-----

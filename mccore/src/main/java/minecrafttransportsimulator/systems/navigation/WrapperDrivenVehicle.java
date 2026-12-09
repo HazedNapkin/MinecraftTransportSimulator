@@ -72,6 +72,11 @@ public class WrapperDrivenVehicle implements IDrivenVehicle {
     }
 
     @Override
+    public String getKind() {
+        return vehicle.definition.packID + ":" + vehicle.definition.systemName;
+    }
+
+    @Override
     public UUID getRiderID() {
         for (APart part : vehicle.allParts) {
             if (part.rider != null) {

@@ -175,6 +175,13 @@ Do not add a visible test dab of the brakes: it looks wrong.
 
 **Verify.** Add a scorecard stop that drives the weak-brakes car a second time with what the first drive learnt. `stopError` and `parkSpeed` for weak brakes should fall well under a block; `seconds` for the other stops should not rise by more than the scorecard's slack.
 
+**Done (2026-12-10), unverified in game.** In the order of preference:
+1. Done. The new general `navigation/DriveMemory` keeps what each drive's `DriveControls` learnt of braking and coasting (once it's measured enough: 2 ticks' worth of full brake, half a second of rolling) by a name for the kind of vehicle (`IDrivenVehicle.getKind`, the definition's `packID:systemName`), in memory only, at most 256 kinds. The job plans each route's braking (`SpeedProfile`, `PathTracker` and `DriveControls`) no harder than 80% of what's been learnt, this call or earlier, or the usual 2.5 m/s² if that's less. It's remembered whenever the job parks or lets go of the vehicle and before each new route. Seeding the controls' own estimate from it as well was tried: it made no stop better and made the second stop of the bus, truck and tank up to half a second slower, creeping in, so the controls still learn each drive afresh.
+2. Checked, no change. What's learnt braking before turns already feeds the final stop, through `DriveControls.getStoppingSpeed`, and now the next route's plan too. Turns are mostly slowed for by coasting, with braking under `BRAKE_THRESHOLD` rare, so there's little to learn from before the final stop; lowering `LEARN_BRAKE` or the prior would only make the first estimate noisier. On the straight stop there is nothing before it to learn from.
+3. Not done: 1 is enough for every call after the first of a kind. The first call of a weak-braked kind after a server start still overshoots as before (`stop/weakbrakes/placed`: 4.98 blocks). Estimating from `getBrakingForce()` needs real braking numbers to check it against: do it with Phase 9 if that first call matters.
+
+The scorecard has new `stop/<name>/again` rows, each stop placed a second time with what the first drive learnt. `stop/weakbrakes/again` stops 0.065 blocks off at 0.77 m/s (the first drive: 4.98 blocks at 4.61 m/s), taking 5.85 s; every other `again` row is identical to its `placed` row, as their brakes are strong enough for the plan. Tested in `VehicleSummonJobTest.weakBrakesStopInTheRightPlaceTheSecondTime`.
+
 ---
 
 ## Phase 5: Cost

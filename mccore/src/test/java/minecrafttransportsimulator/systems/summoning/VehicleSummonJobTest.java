@@ -538,12 +538,42 @@ public class VehicleSummonJobTest {
         call.checkSafe();
     }
 
+    /**Runs ticks until the call's finished, and returns how many it took.**/
+    private static int ticksToFinish(Call call) {
+        int[] ticks = { 0 };
+        call.runUntil(() -> {
+            ++ticks[0];
+            return false;
+        });
+        assertTrue("finished in time", call.done);
+        return ticks[0];
+    }
+
     @Test
-    public void farAircraftThatRunsOutOfTimeIsPutOnTheGround() {
+    public void blockedFlightClimbsOverAndCarriesOn() {
+        //Something's put up across the way in, at the height it's flying, after it's worked out how high to fly.
+        Call call = aircraft(FAR, false);
+        call.runTo(Phase.FLY_TO_PLAYER);
+        call.tick();
+        FakeSummonVehicle vehicle = call.vehicle();
+        int bottom = (int) Math.floor(vehicle.getPosition().y + car().shape.bottom);
+        int top = (int) Math.floor(vehicle.getPosition().y + car().shape.top);
+        call.world.terrain.fill(-15, bottom - 1, 15, 15, top + 1, 16);
+        int ticks = ticksToFinish(call);
+        assertTrue("climbed", call.phasesSeen.contains(Phase.CLIMB));
+        assertTrue("took " + ticks + " ticks", ticks < 20 * 45);
+        assertEquals("teleports", 1, call.world.teleports);
+        checkLanded(call);
+    }
+
+    @Test
+    public void farAircraftThatCantGetThroughIsPutOnTheGround() {
         Call call = aircraft(FAR, false);
         call.runTo(Phase.FLY_TO_PLAYER);
         call.vehicle().jammed = true;
-        call.finish();
+        int ticks = ticksToFinish(call);
+        //Well before its flight would've run out of time.
+        assertTrue("took " + ticks + " ticks", ticks < 20 * 20);
         assertEquals("teleports", 2, call.world.teleports);
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_BROUGHT);
         FakeSummonVehicle vehicle = call.vehicle();
@@ -555,12 +585,13 @@ public class VehicleSummonJobTest {
     }
 
     @Test
-    public void nearbyAircraftThatRunsOutOfTimeIsntTeleported() {
+    public void nearbyAircraftThatCantGetThroughIsntTeleported() {
         Call call = aircraft(NEAR, false);
         call.runTo(Phase.CLIMB);
         assertTrue("got off the ground", call.runUntil(() -> call.vehicle().getHeight() > 3));
         call.vehicle().jammed = true;
-        call.finish();
+        int ticks = ticksToFinish(call);
+        assertTrue("took " + ticks + " ticks", ticks < 20 * 20);
         assertFalse("looked for somewhere to put it", call.phasesSeen.contains(Phase.FIND_SPOT));
         assertEquals("teleports", 0, call.world.teleports);
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_FLIGHTSTOPPED);

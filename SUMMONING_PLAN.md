@@ -239,6 +239,8 @@ Flight has no tests until Phase 2 covers it. Do this phase after Phase 2.
 
 **Change.** Add a progress check like the ground drive's: if the aircraft has not got closer to its target for a few seconds, climb and try again once, then fall back, instead of waiting out the full timeout.
 
+**Done (2026-12-10), unverified in game.** Every 3 seconds of climbing or flying across, the job checks the aircraft has got at least a block closer to where it's headed (not counting within 1.5 blocks of it, where it eases in or waits to finish turning, nor coming down, which has its own stall check). The first time it hasn't, it climbs the cruise clearance (10 blocks) higher from where it is and carries on over the player from there, looking for somewhere to land again. The second time, it gives up as the timeout does: from afar it's put on the ground by the player, nearby it's left where it is. Tested in `VehicleSummonJobTest`: a wall put up across the way in after planning is climbed over, and a jammed aircraft gives up within about 6 seconds, from afar and nearby.
+
 ### 7.3 Indoors check
 
 **Problem.** `isIndoors()` treats any non-air block above the player as a roof, so standing under a tree refuses a fly-in.

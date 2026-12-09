@@ -130,6 +130,15 @@ final class VehicleSummonJob {
      * in blocks, so it never touches down crooked.
      */
     private static final double LANDING_TURN_HOLD = 2;
+    /**
+     * How often a flight checks it's getting closer to where it's headed, in ticks, how much closer it must have got
+     * since the last check, in blocks, and how near it may be without counting, as it eases in or turns there.
+     */
+    private static final int FLIGHT_PROGRESS_INTERVAL = 60;
+    private static final double FLIGHT_MIN_PROGRESS = 1;
+    private static final double FLIGHT_NEAR_TARGET = 1.5;
+    /**How much higher a flight that's stopped getting anywhere climbs to try again, in blocks: the cruise clearance again.**/
+    private static final double FLIGHT_RETRY_CLIMB = CRUISE_CLEARANCE;
     /**Ticks to keep pressing down after first touching the ground.**/
     private static final int SETTLE_TICKS = 10;
     /**
@@ -230,6 +239,12 @@ final class VehicleSummonJob {
     private FlightCorridor corridor;
     private Point3D flightSpawn;
     private double cruiseY;
+    /**Where the flight's headed now, and how far off it was when the progress check last started counting, and for how long.**/
+    private Point3D flightTarget;
+    private double flightProgressDistance;
+    private int flightProgressTicks;
+    /**True once the flight has climbed to try again after getting nowhere.**/
+    private boolean flightRetried;
     private final List<Point3D> landingCandidates = new ArrayList<>();
     private int landingIndex;
     /**Checks where an aircraft can land, and where it's landing, facing the yaw.**/
@@ -244,7 +259,7 @@ final class VehicleSummonJob {
     private boolean waitingForPlayer;
     private int playerClearTicks;
     private double lastDescentHeight = Double.MAX_VALUE;
-    /**How long the summon flight has been flying the aircraft in, in ticks, and whether it's run out of time.**/
+    /**How long the summon flight has been flying the aircraft in, in ticks, and whether it's given up, out of time or blocked.**/
     private int flightTicks;
     private boolean flightTimedOut;
     private int settleTicks;
@@ -335,16 +350,8 @@ final class VehicleSummonJob {
                 return true;
             }
             if (!flightTimedOut && ++flightTicks > FLIGHT_TIMEOUT) {
-                flightTimedOut = true;
-                if (driveOnly) {
-                    //It was nearby, so it's never teleported.  Leave it where it's got to: on the ground, or held in the air.
-                    return stopFlightWhereItIs(player);
-                }
-                //Taking too long, likely blocked.  Hold where it is while we find somewhere on the ground for it.
-                vehicle.flyTo(vehicle.getPosition().copy(), FLY_SPEED);
-                frontAngle = getLookAngle(player);
-                startSpotSearch(player.getPosition(), SpotPurpose.FLIGHT_TIMEOUT);
-                return false;
+                //Taking too long, likely blocked.
+                return giveUpFlying(player);
             }
         }
         switch (phase) {
@@ -396,6 +403,7 @@ final class VehicleSummonJob {
     private void setPhase(Phase phase) {
         this.phase = phase;
         this.phaseTicks = 0;
+        this.flightProgressTicks = 0;
     }
 
     //-----FINDING THE VEHICLE-----
@@ -849,7 +857,7 @@ final class VehicleSummonJob {
         teleportData = null;
         if (afterTeleport == Phase.FLY_TO_PLAYER) {
             //Placed in the air.  Hold it there from the start, so nothing from here on can leave it to fall.
-            vehicle.flyTo(vehicle.getPosition().copy(), FLY_SPEED);
+            flyTo(vehicle.getPosition().copy(), FLY_SPEED);
         }
         if (cancelled) {
             stopVehicle();
@@ -1143,7 +1151,7 @@ final class VehicleSummonJob {
             teleport(flightSpawn, yawTowards(flightSpawn, player.getPosition()), Phase.FLY_TO_PLAYER, LanguageSystem.INTERACT_PHONE_ONITSWAY);
         } else {
             message(player, LanguageSystem.INTERACT_PHONE_ONITSWAY);
-            vehicle.flyTo(new Point3D(vehicle.getPosition().x, cruiseY, vehicle.getPosition().z), FLY_SPEED * 0.5);
+            flyTo(new Point3D(vehicle.getPosition().x, cruiseY, vehicle.getPosition().z), FLY_SPEED * 0.5);
             setPhase(Phase.CLIMB);
         }
         return false;
@@ -1170,8 +1178,69 @@ final class VehicleSummonJob {
         return true;
     }
 
+    /**Flies the aircraft to the target at up to the speed, in blocks a tick, and notes it's where it's headed.**/
+    private void flyTo(Point3D target, double speed) {
+        flightTarget = target;
+        vehicle.flyTo(target, speed);
+    }
+
     /**
-     * Ends a flight that's taken too long without moving the aircraft: parked if it's on the ground, else held in the
+     * Checks the flight is getting closer to where it's headed, every {@link #FLIGHT_PROGRESS_INTERVAL} ticks, and
+     * returns false if it's not, as something's in the way.  The target may move, following the player, but the flight
+     * is far faster than them.  It doesn't count near the target, where it eases in and waits to finish turning, nor
+     * coming down, which stops when it rests on something.
+     */
+    private boolean isGettingCloser(Point3D position) {
+        double distance = position.distanceTo(flightTarget);
+        if (distance < FLIGHT_NEAR_TARGET) {
+            flightProgressTicks = 0;
+            return true;
+        }
+        if (flightProgressTicks == 0) {
+            flightProgressDistance = distance;
+        }
+        if (++flightProgressTicks < FLIGHT_PROGRESS_INTERVAL) {
+            return true;
+        }
+        flightProgressTicks = 0;
+        return flightProgressDistance - distance >= FLIGHT_MIN_PROGRESS;
+    }
+
+    /**
+     * Something's in the flight's way.  The first time, climb {@link #FLIGHT_RETRY_CLIMB} higher from where it is and
+     * carry on over the player from there, looking for somewhere to land again.  After that, give up as if it had run
+     * out of time.
+     */
+    private boolean onFlightBlocked(ISummonPlayer player, Point3D position) {
+        if (!flightRetried && cruiseY + FLIGHT_RETRY_CLIMB + shape.top < world.getMaxHeight()) {
+            flightRetried = true;
+            cruiseY += FLIGHT_RETRY_CLIMB;
+            vehicle.setGearUp(true);
+            flyTo(new Point3D(position.x, cruiseY, position.z), FLY_SPEED * 0.5);
+            setPhase(Phase.CLIMB);
+            return false;
+        }
+        return giveUpFlying(player);
+    }
+
+    /**
+     * Stops flying the aircraft in, as it's taken too long or can't get through.  One from afar is held where it is
+     * while somewhere on the ground by the player is found for it; one that was nearby is never teleported, so it's
+     * left where it's got to.
+     */
+    private boolean giveUpFlying(ISummonPlayer player) {
+        flightTimedOut = true;
+        if (driveOnly) {
+            return stopFlightWhereItIs(player);
+        }
+        flyTo(vehicle.getPosition().copy(), FLY_SPEED);
+        frontAngle = getLookAngle(player);
+        startSpotSearch(player.getPosition(), SpotPurpose.FLIGHT_TIMEOUT);
+        return false;
+    }
+
+    /**
+     * Ends a flight that's taken too long or can't get through without moving the aircraft: parked if it's on the ground, else held in the
      * air where it is until a player gets in.  For one that was nearby, which is never teleported.
      */
     private boolean stopFlightWhereItIs(ISummonPlayer player) {
@@ -1189,6 +1258,9 @@ final class VehicleSummonJob {
 
     private boolean fly(ISummonPlayer player) {
         Point3D position = vehicle.getPosition();
+        if (phase != Phase.DESCEND && !isGettingCloser(position)) {
+            return onFlightBlocked(player, position);
+        }
         switch (phase) {
             case CLIMB: {
                 if (Math.abs(position.y - cruiseY) < 1) {
@@ -1200,7 +1272,7 @@ final class VehicleSummonJob {
                 //Follow the player as they move.
                 Point3D target = new Point3D(player.getPosition().x, cruiseY, player.getPosition().z);
                 if (phaseTicks == 1 || phaseTicks % 10 == 0) {
-                    vehicle.flyTo(target, FLY_SPEED);
+                    flyTo(target, FLY_SPEED);
                 }
                 if (horizontalDistance(position, target) < 1.5 && Math.abs(position.y - cruiseY) < 1) {
                     //Overhead.  Look for somewhere to land.
@@ -1218,7 +1290,7 @@ final class VehicleSummonJob {
                     setPhase(Phase.DESCEND);
                     //Until it's facing its landing heading, only come down to just above the ground and wait there.
                     descentHeld = !isFacingLandingHeading();
-                    vehicle.flyTo(descentHeld ? getDescentHold() : getDescentTarget(), DESCEND_SPEED);
+                    flyTo(descentHeld ? getDescentHold() : getDescentTarget(), DESCEND_SPEED);
                 }
                 break;
             }
@@ -1231,7 +1303,7 @@ final class VehicleSummonJob {
                         //Finished turning.  Carry on down.
                         descentHeld = false;
                         setPhase(Phase.DESCEND);
-                        vehicle.flyTo(getDescentTarget(), DESCEND_SPEED);
+                        flyTo(getDescentTarget(), DESCEND_SPEED);
                     }
                     break;
                 }
@@ -1273,7 +1345,7 @@ final class VehicleSummonJob {
                 waitingForPlayer = true;
                 //Hold above their head, or where it is if that's higher.
                 double holdY = Math.max(position.y, landingSpot.y + PLAYER_HEIGHT + PLAYER_HEAD_CLEARANCE - shape.bottom);
-                vehicle.flyTo(new Point3D(landingSpot.x, holdY, landingSpot.z), DESCEND_SPEED);
+                flyTo(new Point3D(landingSpot.x, holdY, landingSpot.z), DESCEND_SPEED);
             }
             playerClearTicks = 0;
             return true;
@@ -1288,7 +1360,7 @@ final class VehicleSummonJob {
         //Start the descent's checks afresh, as it's been stopped, not resting on anything.
         setPhase(Phase.DESCEND);
         lastDescentHeight = Double.MAX_VALUE;
-        vehicle.flyTo(descentHeld ? getDescentHold() : getDescentTarget(), DESCEND_SPEED);
+        flyTo(descentHeld ? getDescentHold() : getDescentTarget(), DESCEND_SPEED);
         return false;
     }
 
@@ -1399,7 +1471,7 @@ final class VehicleSummonJob {
                 landingTurnsOnWayDown = yaw[1] == 1;
                 //Start turning now, smoothly, as it flies over to the spot.
                 vehicle.turnTo(landingYaw);
-                vehicle.flyTo(new Point3D(spot.x, cruiseY, spot.z), FLY_SPEED * 0.4);
+                flyTo(new Point3D(spot.x, cruiseY, spot.z), FLY_SPEED * 0.4);
                 setPhase(Phase.FLY_TO_LANDING);
                 return false;
             }

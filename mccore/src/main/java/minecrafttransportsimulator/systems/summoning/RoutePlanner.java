@@ -174,6 +174,19 @@ final class RoutePlanner {
         start = new Route.Pose(x, y, z, yaw, 0);
     }
 
+    /**Keeps the vehicle (and any trailer it's bringing) out of every block column overlapped by the obstacle boxes.  Call before stepping.**/
+    void keepClear(List<double[]> boxes, double margin) {
+        for (double[] box : boxes) {
+            checker.keepClear(box[0] - margin, box[2] - margin, box[3] + margin, box[5] + margin);
+            if (placeChecker != checker) {
+                placeChecker.keepClear(box[0] - margin, box[2] - margin, box[3] + margin, box[5] + margin);
+            }
+            if (trailerChecker != null) {
+                trailerChecker.keepClear(box[0] - margin, box[2] - margin, box[3] + margin, box[5] + margin);
+            }
+        }
+    }
+
     /**Plans until it's done or maxNanos pass.  Returns true once it's done, whether it found a route or not.**/
     boolean step(long maxNanos) {
         long startTime = System.nanoTime();

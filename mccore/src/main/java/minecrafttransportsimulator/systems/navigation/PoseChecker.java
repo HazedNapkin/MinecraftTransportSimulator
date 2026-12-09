@@ -71,8 +71,16 @@ public final class PoseChecker {
      * could sweep right through them.
      */
     public void keepClear(Point3D position, double radius) {
-        for (int x = (int) Math.floor(position.x - radius); x <= (int) Math.floor(position.x + radius); ++x) {
-            for (int z = (int) Math.floor(position.z - radius); z <= (int) Math.floor(position.z + radius); ++z) {
+        keepClear(position.x - radius, position.z - radius, position.x + radius, position.z + radius);
+    }
+
+    /**
+     * Keeps the vehicle out of every block column overlapped by the horizontal box from minX, minZ to maxX, maxZ.
+     * Used to route round stationary obstacles like parked vehicles when replanning.
+     */
+    public void keepClear(double minX, double minZ, double maxX, double maxZ) {
+        for (int x = (int) Math.floor(minX); x <= (int) Math.floor(maxX); ++x) {
+            for (int z = (int) Math.floor(minZ); z <= (int) Math.floor(maxZ); ++z) {
                 keptClear.put(VehicleShape.columnKey(x, z), 1);
             }
         }

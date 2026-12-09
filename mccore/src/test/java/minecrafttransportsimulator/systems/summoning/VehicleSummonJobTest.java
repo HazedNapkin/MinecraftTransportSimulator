@@ -473,8 +473,7 @@ public class VehicleSummonJobTest {
 
     @Test
     public void somethingStayingInTheRoadIsTreatedAsStuck() {
-        //It waits, plans again, which can't know about it, and unless that goes round it, waits again, then is brought
-        //to the player.
+        //It waits, then replans round the stationary obstacle and arrives without needing a fallback teleport.
         Call call = openGround(FAR);
         double[] thing = putInTheWay(call, STEP_IN_AHEAD, 0);
         boolean[] touched = { false };
@@ -485,14 +484,14 @@ public class VehicleSummonJobTest {
         assertTrue("finished", call.done);
         assertFalse("ran into it", touched[0]);
         assertTrue("replanned", call.phasesSeen.contains(Phase.REPLAN));
-        String last = call.player.lastMessage().key;
-        assertTrue(last, last.equals(LanguageSystem.INTERACT_PHONE_STUCKTELEPORT.key) || last.equals(LanguageSystem.INTERACT_PHONE_ARRIVED.key));
-        assertEquals("teleports", last.equals(LanguageSystem.INTERACT_PHONE_ARRIVED.key) ? 1 : 2, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertEquals("teleports", 1, call.world.teleports);
         call.checkSafe();
     }
 
     @Test
     public void nearbyVehicleWithSomethingStayingInTheRoadStaysPut() {
+        //On open ground a nearby vehicle can replan round the stationary obstacle and arrive without teleporting.
         Call call = openGround(NEAR + 10);
         double[] thing = putInTheWay(call, 8, 0);
         boolean[] touched = { false };
@@ -503,8 +502,7 @@ public class VehicleSummonJobTest {
         assertTrue("finished", call.done);
         assertFalse("ran into it", touched[0]);
         assertEquals("teleports", 0, call.world.teleports);
-        String last = call.player.lastMessage().key;
-        assertTrue(last, last.equals(LanguageSystem.INTERACT_PHONE_STUCK.key) || last.equals(LanguageSystem.INTERACT_PHONE_ARRIVED.key));
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
         call.checkSafe();
     }
 

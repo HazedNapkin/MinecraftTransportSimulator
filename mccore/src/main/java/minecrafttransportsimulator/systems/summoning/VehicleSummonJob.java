@@ -1610,10 +1610,13 @@ final class VehicleSummonJob {
         park();
         if (replans == 0 && phaseTicks <= driveTimeout) {
             ++replans;
-            //Plan again from where it is, to wherever the player is now.
+            //Plan again from where it is, to wherever the player is now, routing round any stationary obstacles ahead.
             planCenter = player.getPosition().copy();
             frontAngle = getLookAngle(player);
             if (startPlanner(true)) {
+                if (!obstacles.isEmpty()) {
+                    planner.keepClear(obstacles, OBSTACLE_MARGIN);
+                }
                 setPhase(Phase.REPLAN);
                 return false;
             }

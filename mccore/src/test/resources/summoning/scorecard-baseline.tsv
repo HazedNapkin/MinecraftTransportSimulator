@@ -3,7 +3,7 @@ flat/car	found	1
 flat/car	expansions	0
 flat/car	worldCalls	32060
 flat/car	raycasts	1032
-flat/car	planMb	53.100
+flat/car	planMb	5.500
 flat/car	hidden	0
 flat/car	length	30
 flat/car	cusps	0
@@ -29,7 +29,7 @@ flat/bus	found	1
 flat/bus	expansions	0
 flat/bus	worldCalls	31820
 flat/bus	raycasts	858
-flat/bus	planMb	71.400
+flat/bus	planMb	5.300
 flat/bus	hidden	0
 flat/bus	length	30
 flat/bus	cusps	0
@@ -55,7 +55,7 @@ flat/bike	found	1
 flat/bike	expansions	0
 flat/bike	worldCalls	29549
 flat/bike	raycasts	1051
-flat/bike	planMb	47.900
+flat/bike	planMb	5.500
 flat/bike	hidden	0
 flat/bike	length	30.000
 flat/bike	cusps	0
@@ -81,7 +81,7 @@ flat/tank	found	1
 flat/tank	expansions	0
 flat/tank	worldCalls	34175
 flat/tank	raycasts	996
-flat/tank	planMb	59.200
+flat/tank	planMb	5.700
 flat/tank	hidden	0
 flat/tank	length	30
 flat/tank	cusps	0
@@ -107,7 +107,7 @@ flat/truck	found	1
 flat/truck	expansions	0
 flat/truck	worldCalls	32671
 flat/truck	raycasts	959
-flat/truck	planMb	64.700
+flat/truck	planMb	5.700
 flat/truck	hidden	0
 flat/truck	length	30.000
 flat/truck	cusps	0
@@ -133,7 +133,7 @@ hill/car	found	1
 hill/car	expansions	0
 hill/car	worldCalls	30652
 hill/car	raycasts	63
-hill/car	planMb	49.100
+hill/car	planMb	5.700
 hill/car	hidden	1
 hill/car	length	30.000
 hill/car	cusps	0
@@ -159,7 +159,7 @@ hill/bus	found	1
 hill/bus	expansions	201
 hill/bus	worldCalls	47324
 hill/bus	raycasts	540
-hill/bus	planMb	167.800
+hill/bus	planMb	8.500
 hill/bus	hidden	0
 hill/bus	length	44.415
 hill/bus	cusps	0
@@ -185,7 +185,7 @@ hill/bike	found	1
 hill/bike	expansions	0
 hill/bike	worldCalls	29689
 hill/bike	raycasts	58
-hill/bike	planMb	46.100
+hill/bike	planMb	5.500
 hill/bike	hidden	1
 hill/bike	length	30.000
 hill/bike	cusps	0
@@ -211,7 +211,7 @@ hill/tank	found	1
 hill/tank	expansions	0
 hill/tank	worldCalls	39269
 hill/tank	raycasts	825
-hill/tank	planMb	60.700
+hill/tank	planMb	7.400
 hill/tank	hidden	0
 hill/tank	length	30
 hill/tank	cusps	0
@@ -237,7 +237,7 @@ hill/truck	found	1
 hill/truck	expansions	201
 hill/truck	worldCalls	35222
 hill/truck	raycasts	377
-hill/truck	planMb	89.700
+hill/truck	planMb	6.600
 hill/truck	hidden	0
 hill/truck	length	41.044
 hill/truck	cusps	0
@@ -263,7 +263,7 @@ town/car	found	1
 town/car	expansions	988
 town/car	worldCalls	22649
 town/car	raycasts	50
-town/car	planMb	100.300
+town/car	planMb	6.400
 town/car	hidden	1
 town/car	length	29.915
 town/car	cusps	0
@@ -289,7 +289,7 @@ town/bus	found	1
 town/bus	expansions	650
 town/bus	worldCalls	17344
 town/bus	raycasts	62
-town/bus	planMb	130.400
+town/bus	planMb	4.400
 town/bus	hidden	0
 town/bus	length	30
 town/bus	cusps	0
@@ -315,7 +315,7 @@ town/bike	found	1
 town/bike	expansions	39
 town/bike	worldCalls	20725
 town/bike	raycasts	85
-town/bike	planMb	30.700
+town/bike	planMb	3.300
 town/bike	hidden	1
 town/bike	length	29.480
 town/bike	cusps	0
@@ -341,7 +341,7 @@ town/tank	found	1
 town/tank	expansions	1708
 town/tank	worldCalls	16062
 town/tank	raycasts	57
-town/tank	planMb	176.100
+town/tank	planMb	6.400
 town/tank	hidden	1
 town/tank	length	29.600
 town/tank	cusps	0
@@ -367,7 +367,7 @@ town/truck	found	1
 town/truck	expansions	1501
 town/truck	worldCalls	18703
 town/truck	raycasts	52
-town/truck	planMb	244.400
+town/truck	planMb	7.700
 town/truck	hidden	0
 town/truck	length	30
 town/truck	cusps	0
@@ -393,7 +393,7 @@ forest/car	found	1
 forest/car	expansions	201
 forest/car	worldCalls	26698
 forest/car	raycasts	34
-forest/car	planMb	63
+forest/car	planMb	5.900
 forest/car	hidden	1
 forest/car	length	31.920
 forest/car	cusps	0
@@ -419,12 +419,12 @@ forest/bus	found	0
 forest/bus	expansions	0
 forest/bus	worldCalls	2483
 forest/bus	raycasts	0
-forest/bus	planMb	10.200
+forest/bus	planMb	0.400
 forest/bike	found	1
 forest/bike	expansions	0
 forest/bike	worldCalls	25562
 forest/bike	raycasts	40
-forest/bike	planMb	42.800
+forest/bike	planMb	4.800
 forest/bike	hidden	1
 forest/bike	length	30.000
 forest/bike	cusps	0
@@ -450,7 +450,7 @@ forest/tank	found	1
 forest/tank	expansions	2045
 forest/tank	worldCalls	24038
 forest/tank	raycasts	34
-forest/tank	planMb	287.700
+forest/tank	planMb	11
 forest/tank	hidden	1
 forest/tank	length	29.934
 forest/tank	cusps	0
@@ -476,7 +476,7 @@ forest/truck	found	1
 forest/truck	expansions	1501
 forest/truck	worldCalls	20662
 forest/truck	raycasts	50
-forest/truck	planMb	233.500
+forest/truck	planMb	7.300
 forest/truck	hidden	0
 forest/truck	length	22
 forest/truck	cusps	0
@@ -502,7 +502,7 @@ yard/car	found	1
 yard/car	expansions	237
 yard/car	worldCalls	10106
 yard/car	raycasts	41
-yard/car	planMb	40.300
+yard/car	planMb	2.900
 yard/car	hidden	1
 yard/car	length	44.998
 yard/car	cusps	0
@@ -528,7 +528,7 @@ yard/bus	found	1
 yard/bus	expansions	1501
 yard/bus	worldCalls	15970
 yard/bus	raycasts	44
-yard/bus	planMb	272.500
+yard/bus	planMb	10.100
 yard/bus	hidden	1
 yard/bus	length	30.000
 yard/bus	cusps	0
@@ -554,7 +554,7 @@ yard/bike	found	1
 yard/bike	expansions	224
 yard/bike	worldCalls	10194
 yard/bike	raycasts	34
-yard/bike	planMb	27.300
+yard/bike	planMb	2.800
 yard/bike	hidden	1
 yard/bike	length	33.856
 yard/bike	cusps	0
@@ -580,7 +580,7 @@ yard/tank	found	1
 yard/tank	expansions	137
 yard/tank	worldCalls	8291
 yard/tank	raycasts	73
-yard/tank	planMb	34.700
+yard/tank	planMb	2.500
 yard/tank	hidden	1
 yard/tank	length	33.648
 yard/tank	cusps	0
@@ -606,7 +606,7 @@ yard/truck	found	1
 yard/truck	expansions	512
 yard/truck	worldCalls	15725
 yard/truck	raycasts	44
-yard/truck	planMb	127.900
+yard/truck	planMb	6.400
 yard/truck	hidden	1
 yard/truck	length	27.645
 yard/truck	cusps	0
@@ -632,7 +632,7 @@ passage/car	found	1
 passage/car	expansions	0
 passage/car	worldCalls	14763
 passage/car	raycasts	86
-passage/car	planMb	23
+passage/car	planMb	2.500
 passage/car	hidden	1
 passage/car	length	28.914
 passage/car	cusps	0
@@ -658,12 +658,12 @@ passage/bus	found	0
 passage/bus	expansions	0
 passage/bus	worldCalls	1681
 passage/bus	raycasts	0
-passage/bus	planMb	4.400
+passage/bus	planMb	0.200
 passage/bike	found	1
 passage/bike	expansions	0
 passage/bike	worldCalls	14744
 passage/bike	raycasts	103
-passage/bike	planMb	23.300
+passage/bike	planMb	2.600
 passage/bike	hidden	1
 passage/bike	length	29.863
 passage/bike	cusps	0
@@ -689,17 +689,17 @@ passage/tank	found	0
 passage/tank	expansions	0
 passage/tank	worldCalls	1580
 passage/tank	raycasts	0
-passage/tank	planMb	3.200
+passage/tank	planMb	0.200
 passage/truck	found	0
 passage/truck	expansions	0
 passage/truck	worldCalls	1660
 passage/truck	raycasts	0
-passage/truck	planMb	4.300
+passage/truck	planMb	0.200
 open/car	found	1
 open/car	expansions	0
 open/car	worldCalls	11805
 open/car	raycasts	0
-open/car	planMb	20.900
+open/car	planMb	2.300
 open/car	length	21.677
 open/car	cusps	0
 open/car	misfits	0
@@ -724,7 +724,7 @@ open/bus	found	1
 open/bus	expansions	10
 open/bus	worldCalls	12699
 open/bus	raycasts	0
-open/bus	planMb	33.200
+open/bus	planMb	2.600
 open/bus	length	22.500
 open/bus	cusps	0
 open/bus	misfits	0
@@ -749,7 +749,7 @@ open/tank	found	1
 open/tank	expansions	0
 open/tank	worldCalls	12680
 open/tank	raycasts	0
-open/tank	planMb	24.100
+open/tank	planMb	2.300
 open/tank	length	21.295
 open/tank	cusps	0
 open/tank	misfits	0
@@ -774,7 +774,7 @@ alley/car	found	1
 alley/car	expansions	364
 alley/car	worldCalls	23867
 alley/car	raycasts	0
-alley/car	planMb	80.400
+alley/car	planMb	8
 alley/car	length	39.030
 alley/car	cusps	1
 alley/car	misfits	0
@@ -799,7 +799,7 @@ street/car	found	1
 street/car	expansions	2105
 street/car	worldCalls	40601
 street/car	raycasts	0
-street/car	planMb	279.600
+street/car	planMb	14.200
 street/car	length	56.760
 street/car	cusps	2
 street/car	misfits	0
@@ -824,7 +824,7 @@ cramped/car	found	1
 cramped/car	expansions	201
 cramped/car	worldCalls	13569
 cramped/car	raycasts	0
-cramped/car	planMb	43.200
+cramped/car	planMb	3.300
 cramped/car	length	36.984
 cramped/car	cusps	1
 cramped/car	misfits	0
@@ -849,7 +849,7 @@ cramped/bike	found	1
 cramped/bike	expansions	82
 cramped/bike	worldCalls	14418
 cramped/bike	raycasts	0
-cramped/bike	planMb	27.800
+cramped/bike	planMb	2.700
 cramped/bike	length	35.894
 cramped/bike	cusps	1
 cramped/bike	misfits	0
@@ -874,7 +874,7 @@ bay/car	found	1
 bay/car	expansions	125
 bay/car	worldCalls	24853
 bay/car	raycasts	0
-bay/car	planMb	50.100
+bay/car	planMb	5.500
 bay/car	length	34.752
 bay/car	cusps	0
 bay/car	misfits	0
@@ -899,7 +899,7 @@ bay/bike	found	1
 bay/bike	expansions	145
 bay/bike	worldCalls	23611
 bay/bike	raycasts	0
-bay/bike	planMb	45.700
+bay/bike	planMb	5.500
 bay/bike	length	36.292
 bay/bike	cusps	0
 bay/bike	misfits	0
@@ -924,7 +924,7 @@ skidopen/car	found	1
 skidopen/car	expansions	15
 skidopen/car	worldCalls	11810
 skidopen/car	raycasts	0
-skidopen/car	planMb	22.200
+skidopen/car	planMb	2.500
 skidopen/car	length	27.259
 skidopen/car	cusps	0
 skidopen/car	misfits	0
@@ -949,7 +949,7 @@ skidopen/tank	found	1
 skidopen/tank	expansions	0
 skidopen/tank	worldCalls	12685
 skidopen/tank	raycasts	0
-skidopen/tank	planMb	24.400
+skidopen/tank	planMb	2.400
 skidopen/tank	length	23.591
 skidopen/tank	cusps	0
 skidopen/tank	misfits	0
@@ -1317,7 +1317,7 @@ fuzz/car	raycasts	8779
 fuzz/car	misfits	0
 fuzz/car	clipped	0
 fuzz/car	controlsSent	3930
-fuzz/car	planMb	1477.300
+fuzz/car	planMb	156.100
 fuzz/car	stopError	0.131
 fuzz/car	parkSpeed	0.519
 fuzz/car	yawError	1.988
@@ -1333,7 +1333,7 @@ fuzz/truck	raycasts	9326
 fuzz/truck	misfits	0
 fuzz/truck	clipped	0
 fuzz/truck	controlsSent	3516
-fuzz/truck	planMb	1928.700
+fuzz/truck	planMb	167.200
 fuzz/truck	stopError	0.067
 fuzz/truck	parkSpeed	0.612
 fuzz/truck	yawError	0.665

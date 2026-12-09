@@ -30,8 +30,10 @@ import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
  * brushes through something between the poses it was checked at.  Driving is scored by how it'd look to the player:
  * whether it got there, how far off where it should stop and how squarely, how fast it was still going when it was
  * parked, how near it came to them, whether it cut through anything, how long it took and how smoothly it was driven.
- * The memory planning allocated is kept to look at, but never fails it, as it varies a little from run to run and
- * from JVM to JVM.  Times vary far more, so they're not kept at all: the {@link SummonSweepTest} prints them.
+ * The memory planning allocated is guarded only loosely, as it varies a little from run to run and from JVM to JVM:
+ * it fails only when a plan allocates more than half as much again as before, and over 2 MB more, which catches a
+ * planning cache going back to boxing its keys but not the noise.
+ * Times vary far more, so they're not kept at all: the {@link SummonSweepTest} prints them.
  * <p>
  * Besides the places, the stops are scored on their own: a straight drive to a stop, by vehicles with weak brakes,
  * slow engines, on slopes and that creep, as stopping in the right place is what the controls find hardest.  And a
@@ -56,7 +58,7 @@ public class SummonScorecardTest {
         return new Scorecard()
                 //Planning: what it found, and what finding it cost.
                 .higher("found", 0, 0).higher("hidden", 0, 0).lower("expansions", 20, 0.15).lower("worldCalls", 200, 0.1).lower("raycasts", 10, 0.15).lower("cusps", 0, 0).lower("misfits", 0, 0)
-                .info("length").info("planMb")
+                .info("length").lower("planMb", 2, 0.5)
                 //Driving: where it ended up.
                 .higher("arrived", 0, 0).lower("stopError", 0.03, 0).lower("yawError", 0.3, 0).lower("parkSpeed", 0.1, 0).lower("gapLost", 0.05, 0)
                 .info("overshoot").info("sideError").info("plannedGap")

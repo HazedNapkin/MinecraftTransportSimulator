@@ -173,6 +173,14 @@ Do not add a visible test dab of the brakes: it looks wrong.
 
 ### 5.1 Cut allocation in planning
 
+**Done (2026-12-10).** Profiled the scorecard with JFR allocation sampling. Biggest first: `TerrainMap`'s boxed caches (about 40% of all allocation, much of it capturing lambdas in `computeIfAbsent` and `HashMap` bins turned into trees by colliding `blockKey`s), then `VehicleShape.getFootprint` and `getSupports`, then `PoseChecker`'s and `FlowField`'s boxed caches. Each is fixed and measured in its own commit:
+- New general `LongIntMap`, `LongPairIntMap` and `LongObjectMap` in `baseclasses`: open addressing in plain arrays, nothing allocated to get or put. They replace every boxed cache in `TerrainMap`, `PoseChecker` and `FlowField`.
+- `VehicleShape.Columns` holds a footprint or the supports in arrays filled again for each pose; `PoseChecker` keeps one of each. The list-returning methods remain for tests and debugging.
+- `ITerrainQuery.of` keeps one `Point3D`, offset and `BoundingBox` and sets them again for each world question. The tests use `FakeTerrain`, so this one is unverified until checked in game.
+- `FlowField` still keeps its cells in a `HashMap` as well, only so `getCells` lists them in the same order: `SpawnSelector` takes tied picks in that order, so any other order would change routes.
+
+`planMb` total over the scorecard went from 6649 to 527: the named summons average 5.0 MB (was 79.1), the worst 14.1 MB (was 287.8), and the 30 made-up places 156 and 167 MB for the car and truck (were 1477 and 1929). The `SWEEP` total fell from 2133 ms to 1112 ms, each summon from 5 to 175 ms to 4 to 91 ms. Routes found, `expansions`, `worldCalls` and every other scorecard number are identical. `planMb` is now guarded with generous slack (2 MB or half again). What is left is mostly the search's own nodes and poses, the flood's cells and the maps growing, each well under a tenth of what remains.
+
 **Problem.** Plans allocate about 65 MB each on average and far more in cluttered places. On a server that is garbage collector pressure on the main thread.
 
 **Confirm first.** Profile before changing anything: find which allocations dominate, with a profiler or by temporarily counting. The likely sources, from reading the code, are:

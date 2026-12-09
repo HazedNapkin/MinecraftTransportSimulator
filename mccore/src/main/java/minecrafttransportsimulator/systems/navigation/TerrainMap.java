@@ -1,8 +1,7 @@
 package minecrafttransportsimulator.systems.navigation;
 
-import java.util.HashMap;
-import java.util.Map;
-
+import minecrafttransportsimulator.baseclasses.LongIntMap;
+import minecrafttransportsimulator.baseclasses.LongPairIntMap;
 import minecrafttransportsimulator.baseclasses.Point3D;
 
 /**
@@ -22,13 +21,19 @@ public final class TerrainMap {
      * carpets and snow lower than this, and the body passes over them.
      */
     public static final double STEP_CLEARANCE = 0.6;
+    /**What the caches give for something not yet asked.  Block flags are never negative, and the other answers are 0 or 1.**/
+    private static final int UNKNOWN = -1;
 
     private final ITerrainQuery query;
-    /**What each block is, as {@link ITerrainQuery#getBlock} flags.  Solid and liquid are asked together, as they're one lookup.**/
-    private final Map<Long, Integer> blockCache = new HashMap<>();
-    private final Map<Long, Map<Integer, Boolean>> clearCache = new HashMap<>();
-    /**Whether each chunk is loaded, keyed by {@link VehicleShape#columnKey(int, int)} of the chunk.**/
-    private final Map<Long, Boolean> loadedCache = new HashMap<>();
+    /**
+     * What each block is, as {@link ITerrainQuery#getBlock} flags.  Solid and liquid are asked together, as they're one
+     * lookup.  Planning asks these caches millions of times a plan, so they're primitive maps that allocate nothing.
+     */
+    private final LongIntMap blockCache = new LongIntMap();
+    /**Whether each block column is clear over each height range, by {@link #blockKey} and the range in eighths, as 1 or 0.**/
+    private final LongPairIntMap clearCache = new LongPairIntMap();
+    /**Whether each chunk is loaded, keyed by {@link VehicleShape#columnKey(int, int)} of the chunk, as 1 or 0.**/
+    private final LongIntMap loadedCache = new LongIntMap();
 
     public TerrainMap(ITerrainQuery query) {
         this.query = query;
@@ -44,12 +49,24 @@ public final class TerrainMap {
     }
 
     private int getBlock(int x, int y, int z) {
-        return blockCache.computeIfAbsent(blockKey(x, y, z), k -> query.getBlock(x, y, z));
+        long key = blockKey(x, y, z);
+        int block = blockCache.get(key, UNKNOWN);
+        if (block == UNKNOWN) {
+            block = query.getBlock(x, y, z);
+            blockCache.put(key, block);
+        }
+        return block;
     }
 
     /**Returns true if the column's chunk is loaded.**/
     public boolean isLoaded(int x, int z) {
-        return loadedCache.computeIfAbsent(VehicleShape.columnKey(x >> 4, z >> 4), k -> query.isLoaded(x, z));
+        long key = VehicleShape.columnKey(x >> 4, z >> 4);
+        int loaded = loadedCache.get(key, UNKNOWN);
+        if (loaded == UNKNOWN) {
+            loaded = query.isLoaded(x, z) ? 1 : 0;
+            loadedCache.put(key, loaded);
+        }
+        return loaded == 1;
     }
 
     /**
@@ -62,14 +79,14 @@ public final class TerrainMap {
         if (highEighths <= lowEighths) {
             return true;
         }
-        Map<Integer, Boolean> results = clearCache.computeIfAbsent(blockKey(x, y, z), k -> new HashMap<>());
+        long key = blockKey(x, y, z);
         int rangeKey = (lowEighths << 16) | (highEighths & 0xFFFF);
-        Boolean clear = results.get(rangeKey);
-        if (clear == null) {
-            clear = query.isClear(x, z, y + lowEighths / 8D, y + highEighths / 8D);
-            results.put(rangeKey, clear);
+        int clear = clearCache.get(key, rangeKey, UNKNOWN);
+        if (clear == UNKNOWN) {
+            clear = query.isClear(x, z, y + lowEighths / 8D, y + highEighths / 8D) ? 1 : 0;
+            clearCache.put(key, rangeKey, clear);
         }
-        return clear;
+        return clear == 1;
     }
 
     /**

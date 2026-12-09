@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 
+import minecrafttransportsimulator.baseclasses.LongIntMap;
+import minecrafttransportsimulator.baseclasses.LongObjectMap;
+
 /**
  * How far a vehicle has to drive between each surface cell near a centre point and a set of sources, going round
  * whatever's in the way and up and down hills.  It spreads out from the sources a slice at a time, like a flood.
@@ -47,6 +50,8 @@ public final class FlowField {
     }
     /**The 8 neighbouring columns, orthogonal first.**/
     private static final int[][] NEIGHBOURS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };
+    /**What the caches give for a surface or column not yet asked about.**/
+    private static final int UNKNOWN = -1;
 
     /**What the vehicle needs, and how far the flood spreads.**/
     public static final class Settings {
@@ -81,10 +86,19 @@ public final class FlowField {
     private final Settings settings;
     private final int centerX;
     private final int centerZ;
-    private final Map<Long, Cell> cells = new HashMap<>();
-    /**How much room each surface has, and whether each column's open at each height.**/
-    private final Map<Long, Double> clearanceCache = new HashMap<>();
-    private final Map<Long, Boolean> openCache = new HashMap<>();
+    /**Every cell reached, by {@link TerrainMap#blockKey}, in a map that looks them up without allocating.**/
+    private final LongObjectMap<Cell> cells = new LongObjectMap<>();
+    /**
+     * The same cells in a HashMap, only so {@link #getCells} lists them in the order it always has.  Places to set off
+     * from that are as good as each other are taken in that order, so another order would pick other routes.
+     */
+    private final Map<Long, Cell> cellOrder = new HashMap<>();
+    /**
+     * How much room each surface has, as the index in {@link #CLEARANCE_EDGES} of the nearest column that isn't open,
+     * or the number of them for none in range, and whether each column's open at each height, as 1 or 0.
+     */
+    private final LongIntMap clearanceCache = new LongIntMap();
+    private final LongIntMap openCache = new LongIntMap();
     /**Cells to spread from, each with the distance it was queued at, nearest first.**/
     private final PriorityQueue<Queued> open = new PriorityQueue<>((a, b) -> Double.compare(a.cost, b.cost));
     private boolean finished;
@@ -203,6 +217,7 @@ public final class FlowField {
         if (cell == null) {
             cell = new Cell(x, y, z);
             cells.put(key, cell);
+            cellOrder.put(key, cell);
         } else if (cell.closed || cost >= cell.cost) {
             return;
         }
@@ -219,7 +234,13 @@ public final class FlowField {
     }
 
     private boolean isOpen(int x, int y, int z) {
-        return openCache.computeIfAbsent(TerrainMap.blockKey(x, y, z), k -> terrain.isOpen(x, y, z, settings.maxUp, settings.maxDown, settings.headroom));
+        long key = TerrainMap.blockKey(x, y, z);
+        int open = openCache.get(key, UNKNOWN);
+        if (open == UNKNOWN) {
+            open = terrain.isOpen(x, y, z, settings.maxUp, settings.maxDown, settings.headroom) ? 1 : 0;
+            openCache.put(key, open);
+        }
+        return open == 1;
     }
 
     /**
@@ -228,20 +249,20 @@ public final class FlowField {
      */
     public double getClearance(int x, int y, int z) {
         long key = TerrainMap.blockKey(x, y, z);
-        Double cached = clearanceCache.get(key);
-        if (cached == null) {
+        double range = Math.min(settings.clearanceRange, CLEARANCE_RANGE);
+        int nearest = clearanceCache.get(key, UNKNOWN);
+        if (nearest == UNKNOWN) {
             //Columns are checked nearest first, so the first that isn't open is the nearest.
-            double range = Math.min(settings.clearanceRange, CLEARANCE_RANGE);
-            cached = range;
+            nearest = CLEARANCE_EDGES.length;
             for (int i = 0; i < CLEARANCE_OFFSETS.length && CLEARANCE_EDGES[i] < range; ++i) {
                 if (!isOpen(x + CLEARANCE_OFFSETS[i][0], y, z + CLEARANCE_OFFSETS[i][1])) {
-                    cached = CLEARANCE_EDGES[i];
+                    nearest = i;
                     break;
                 }
             }
-            clearanceCache.put(key, cached);
+            clearanceCache.put(key, nearest);
         }
-        return cached;
+        return nearest < CLEARANCE_EDGES.length ? CLEARANCE_EDGES[nearest] : range;
     }
 
     /**The cell at the surface, or null if the flood hasn't reached it.**/
@@ -291,7 +312,7 @@ public final class FlowField {
 
     /**Every cell the flood has reached so far.**/
     public List<Cell> getCells() {
-        return new ArrayList<>(cells.values());
+        return new ArrayList<>(cellOrder.values());
     }
 
     private static final class Queued {

@@ -4,6 +4,7 @@ import minecrafttransportsimulator.baseclasses.LongIntMap;
 import minecrafttransportsimulator.baseclasses.LongPairIntMap;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
+import minecrafttransportsimulator.mcinterface.AWrapperWorld;
 import minecrafttransportsimulator.systems.navigation.VehicleShape.Columns;
 
 /**
@@ -24,6 +25,11 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape.Columns;
 public final class PoseChecker {
     /**Height the vehicle is placed above the ground when teleported, so nothing lower needs to be clear.**/
     public static final double PARKING_CLEARANCE = 0.1;
+    /**
+     * Height above the ground at y an aircraft landing on a low top in block y, like a bottom slab, needs clear: as
+     * much again above the top of the slab, which its wheels come down on.
+     */
+    private static final double LOW_TOP_LANDING_CLEARANCE = AWrapperWorld.LOW_TOP_HEIGHT + PARKING_CLEARANCE;
     /**
      * Yaws to try landing an aircraft at, as offsets from the one it'd like: as it'd like, side-on both ways,
      * reversed, then the diagonals.
@@ -147,7 +153,9 @@ public final class PoseChecker {
     /**
      * Returns true if an aircraft facing the yaw can come straight down from its origin being at fromY to land with its
      * origin over x,z and its wheels on the ground at height y.  Every column it covers must be clear all the way down,
-     * and each wheel must come down within a block of that ground, so it doesn't land half off a ledge.
+     * and each wheel must come down within a block of that ground, so it doesn't land half off a ledge.  Ground is as
+     * {@link TerrainMap#isLandGround} has it, so a deck of bottom slabs is ground to land on, as it is to drive on.  It
+     * comes down onto the slabs' tops, half a block up, settling as it lands rather than being put there.
      */
     public boolean canLand(double x, int y, double z, double yaw, double fromY) {
         if (!isClearDown(x, y, z, yaw, fromY)) {
@@ -155,7 +163,7 @@ public final class PoseChecker {
         }
         shape.getSupports(x, z, yaw, supports);
         for (int i = 0; i < supports.count; ++i) {
-            if (!terrain.isSolid(supports.x[i], y - 1, supports.z[i]) && !terrain.isSolid(supports.x[i], y - 2, supports.z[i])) {
+            if (!terrain.isLandGround(supports.x[i], y, supports.z[i]) && !terrain.isLandGround(supports.x[i], y - 1, supports.z[i])) {
                 return false;
             }
         }
@@ -202,12 +210,18 @@ public final class PoseChecker {
         return true;
     }
 
-    /**Returns true if every column the aircraft covers facing the yaw is clear from the ground at y up to it, from its origin being at fromY.**/
+    /**
+     * Returns true if every column the aircraft covers facing the yaw is clear from the ground at y up to it, from its
+     * origin being at fromY.  Over a low top in block y, like a bottom slab, it only needs to be clear above the slab.
+     */
     private boolean isClearDown(double x, int y, double z, double yaw, double fromY) {
         double descent = fromY + shape.bottom - y;
         shape.getFootprint(x, z, yaw, 0, footprint);
         for (int i = 0; i < footprint.count; ++i) {
-            if (terrain.isLiquid(footprint.x[i], y, footprint.z[i]) || !terrain.isClear(footprint.x[i], y, footprint.z[i], Math.max(footprint.low[i], PARKING_CLEARANCE), descent + footprint.high[i])) {
+            int columnX = footprint.x[i];
+            int columnZ = footprint.z[i];
+            double clearance = terrain.isLowTop(columnX, y, columnZ) ? LOW_TOP_LANDING_CLEARANCE : PARKING_CLEARANCE;
+            if (terrain.isLiquid(columnX, y, columnZ) || !terrain.isClear(columnX, y, columnZ, Math.max(footprint.low[i], clearance), descent + footprint.high[i])) {
                 return false;
             }
         }

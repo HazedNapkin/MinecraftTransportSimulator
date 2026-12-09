@@ -84,6 +84,18 @@ public class PoseCheckerTest {
     }
 
     @Test
+    public void landsOnADeckOfSlabsOverADrop() {
+        //A deck of bottom slabs at y = 0 with nothing under it for 5 blocks, and one on the ground at y = 0.
+        FakeTerrain deck = new FakeTerrain().fill(-30, -6, -30, 30, -6, 30).fillPartial(-30, 0, -30, 30, 0, 30, 8);
+        assertTrue(checker(deck).canLand(0.5, 0, 0.5, 0, FROM_Y));
+        FakeTerrain onGround = FakeTerrain.flat(30).fillPartial(-30, 0, -30, 30, 0, 30, 8);
+        assertTrue(checker(onGround).canLand(0.5, 0, 0.5, 0, FROM_Y));
+        //Never through slabs to the ground under them.
+        FakeTerrain low = new FakeTerrain().fill(-30, -2, -30, 30, -2, 30).fillPartial(-30, 0, -30, 30, 0, 30, 8);
+        assertFalse(checker(low).canLand(0.5, -1, 0.5, 0, FROM_Y));
+    }
+
+    @Test
     public void wontLandUnderARoof() {
         FakeTerrain terrain = FakeTerrain.flat(30).fill(-5, 6, -5, 5, 6, 5);
         assertNull(checker(terrain).findLandingYaw(0.5, 0, 0.5, 0, 0, FROM_Y));

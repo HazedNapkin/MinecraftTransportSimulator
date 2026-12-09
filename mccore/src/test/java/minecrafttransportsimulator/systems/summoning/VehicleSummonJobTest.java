@@ -1000,6 +1000,28 @@ public class VehicleSummonJobTest {
     }
 
     @Test
+    public void aircraftLandsOnADeckOfSlabs() {
+        //The player on a deck of bottom slabs at y = 0, 30 blocks across, with nothing under it for 8 blocks.
+        FakeTerrain terrain = new FakeTerrain().fill(-150, -9, -150, 150, -9, 150).fillPartial(-15, 0, -15, 15, 0, 15, 8);
+        FakeSummonWorld world = new FakeSummonWorld(terrain);
+        FakeSummonPlayer player = world.addPlayer(0.5, 0.5, 0.5);
+        FakeSummonVehicle vehicle = world.addVehicle(car(), FAR + 0.5, 0.5, 0);
+        vehicle.aircraft = true;
+        vehicle.flyIn = true;
+        Call call = new Call(world, player, vehicle);
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_LANDED);
+        FakeSummonVehicle landed = call.vehicle();
+        assertFalse("flown", landed.isFlown());
+        assertFalse("held", landed.held);
+        //Resting on the slabs' tops, half a block up, on the deck by the player.
+        assertEquals("on the deck", 0.5, landed.getHeight(), 0.2);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < 15);
+        assertTrue("on the player", nearestToPlayer(call) > PLAYER_RADIUS);
+        call.checkSafe();
+    }
+
+    @Test
     public void aircraftWithNowhereToLandHovers() {
         //Water everywhere it could land.
         FakeTerrain terrain = FakeTerrain.flat(150);

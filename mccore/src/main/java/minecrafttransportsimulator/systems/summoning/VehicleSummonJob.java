@@ -1905,8 +1905,9 @@ final class VehicleSummonJob {
 
     /**
      * Returns the height of the ground under the cruising aircraft in this column: on the first block down with a solid
-     * top, or {@link TerrainMap#NO_SURFACE} if liquid comes first or there's none.  Whether anything that isn't solid on
-     * top is in the way above it is for {@link PoseChecker#findLandingYaw} to say.
+     * top, or in the first with a low top that counts as ground, like a deck of bottom slabs over a drop (see
+     * {@link TerrainMap#isLandGround}), or {@link TerrainMap#NO_SURFACE} if liquid comes first or there's none.  Whether
+     * anything that isn't solid on top is in the way above it is for {@link PoseChecker#findLandingYaw} to say.
      */
     private int getLandingGround(int x, int z) {
         TerrainMap terrain = landingChecker.terrain;
@@ -1916,6 +1917,9 @@ final class VehicleSummonJob {
             }
             if (terrain.isSolid(x, y, z)) {
                 return y + 1;
+            }
+            if (terrain.isLowTop(x, y, z) && terrain.isLandGround(x, y, z)) {
+                return y;
             }
         }
         return TerrainMap.NO_SURFACE;

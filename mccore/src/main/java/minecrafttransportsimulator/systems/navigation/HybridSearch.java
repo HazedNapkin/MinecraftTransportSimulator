@@ -2,11 +2,10 @@ package minecrafttransportsimulator.systems.navigation;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.PriorityQueue;
 
+import minecrafttransportsimulator.baseclasses.LongObjectMap;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 
@@ -173,7 +172,7 @@ public final class HybridSearch {
     private final double[] curvatures;
     private final List<RunIn> runIns = new ArrayList<>();
     private final PriorityQueue<Entry> open = new PriorityQueue<>((a, b) -> Double.compare(a.f, b.f));
-    private final Map<Long, Node> nodes = new HashMap<>();
+    private final LongObjectMap<Node> nodes = new LongObjectMap<>();
     private final int originX;
     private final int originZ;
     private int expansions;

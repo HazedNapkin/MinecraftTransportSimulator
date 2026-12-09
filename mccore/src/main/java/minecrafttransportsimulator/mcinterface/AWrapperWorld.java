@@ -245,18 +245,52 @@ public abstract class AWrapperWorld extends EntityManager {
      */
     public abstract boolean isBlockLiquid(Point3D position);
 
-    /**Flag from {@link #getBlockSurfaceFlags(Point3D)}: the block's top is solid.**/
+    /**Flag from {@link #getBlockSurfaceFlags(Point3D)}: the block's top is solid, or as near as makes no difference.**/
     public static final int BLOCK_SOLID_TOP = 1;
     /**Flag from {@link #getBlockSurfaceFlags(Point3D)}: the block is liquid.**/
     public static final int BLOCK_LIQUID = 2;
+    /**
+     * Flag from {@link #getBlockSurfaceFlags(Point3D)}: the block's top is flat and whole but only up to
+     * {@link #LOW_TOP_HEIGHT} up the block, like a bottom slab, so things rest on it inside the block itself.
+     */
+    public static final int BLOCK_LOW_TOP = 4;
+    /**
+     * How far short of a full block a block's flat, whole top may be and still count as a solid top, in blocks.  Dirt
+     * paths and farmland are 1/16 short, and soul sand 1/8; wheels don't notice the difference.
+     */
+    public static final double NEAR_FULL_GAP = 0.125;
+    /**Highest a {@link #BLOCK_LOW_TOP} block's top may be, in blocks: half, as a bottom slab's.**/
+    public static final double LOW_TOP_HEIGHT = 0.5;
+    /**How far off a block's edge a collision box may be and still count as reaching it, in blocks.**/
+    private static final double EDGE_TOLERANCE = 1E-6;
 
     /**
-     * Returns whether the block's top is solid, as {@link #isBlockSolid(Point3D, Axis)} with {@link Axis#UP} would, and
-     * whether it's liquid, as {@link #isBlockLiquid(Point3D)} would, as {@link #BLOCK_SOLID_TOP} and {@link #BLOCK_LIQUID}
-     * flags.  For things that ask both of many blocks, like route planning: interfaces look the block up once for both.
+     * Returns whether the block's top is solid, as {@link #isBlockSolid(Point3D, Axis)} with {@link Axis#UP} would or as
+     * {@link #getPartialTopFlags} says for a block that isn't, and whether it's liquid, as {@link #isBlockLiquid(Point3D)}
+     * would, as {@link #BLOCK_SOLID_TOP}, {@link #BLOCK_LOW_TOP} and {@link #BLOCK_LIQUID} flags.  For things that ask
+     * both of many blocks, like route planning: interfaces look the block up once for both.
      */
     public int getBlockSurfaceFlags(Point3D position) {
         return (isBlockSolid(position, Axis.UP) ? BLOCK_SOLID_TOP : 0) | (isBlockLiquid(position) ? BLOCK_LIQUID : 0);
+    }
+
+    /**
+     * Returns the surface flags of a block that isn't solid on top, from its collision when that's one box, given in
+     * the block's own coordinates, 0 to 1.  If the box covers the whole block across from its bottom, its top is a
+     * {@link #BLOCK_SOLID_TOP} when within {@link #NEAR_FULL_GAP} of a full block, like a dirt path's, and a
+     * {@link #BLOCK_LOW_TOP} when no higher than {@link #LOW_TOP_HEIGHT}, like a bottom slab's.  Anything else gives 0:
+     * a top part way between, or not whole across like stairs, isn't somewhere to rest a wheel.
+     */
+    public static int getPartialTopFlags(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        if (minX > EDGE_TOLERANCE || minY > EDGE_TOLERANCE || minZ > EDGE_TOLERANCE || maxX < 1 - EDGE_TOLERANCE || maxZ < 1 - EDGE_TOLERANCE) {
+            return 0;
+        } else if (maxY >= 1 - NEAR_FULL_GAP && maxY <= 1 + EDGE_TOLERANCE) {
+            return BLOCK_SOLID_TOP;
+        } else if (maxY > 0 && maxY <= LOW_TOP_HEIGHT + EDGE_TOLERANCE) {
+            return BLOCK_LOW_TOP;
+        } else {
+            return 0;
+        }
     }
 
     /**

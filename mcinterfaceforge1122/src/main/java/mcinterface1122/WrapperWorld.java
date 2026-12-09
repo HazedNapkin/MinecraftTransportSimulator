@@ -108,6 +108,8 @@ public class WrapperWorld extends AWrapperWorld {
     private final Map<UUID, BuilderEntityExisting> playerServerGunBuilders = new HashMap<>();
     private final Map<UUID, Integer> ticksSincePlayerJoin = new HashMap<>();
     private final List<AxisAlignedBB> mutableCollidingAABBs = new ArrayList<>();
+    /**The collision boxes of the one block {@link #getBlockSurfaceFlags(Point3D)} is looking at, kept to save making a list each time.**/
+    private final List<AxisAlignedBB> mutableSurfaceAABBs = new ArrayList<>();
     private final Set<BlockPos> knownAirBlocks = new HashSet<>();
     /**Chunks kept loaded by {@link #keepChunkLoaded(Point3D)}, with their tickets and the world time they expire at.**/
     private final Map<ChunkPos, Ticket> keepLoadedTickets = new HashMap<>();
@@ -557,7 +559,20 @@ public class WrapperWorld extends AWrapperWorld {
         BlockPos pos = new BlockPos(position.x, position.y, position.z);
         IBlockState state = world.getBlockState(pos);
         Block block = state.getBlock();
-        int flags = block != null && !block.equals(Blocks.BARRIER) && state.isSideSolid(world, pos, EnumFacing.UP) ? BLOCK_SOLID_TOP : 0;
+        int flags = 0;
+        if (block != null && !block.equals(Blocks.BARRIER)) {
+            if (state.isSideSolid(world, pos, EnumFacing.UP)) {
+                flags = BLOCK_SOLID_TOP;
+            } else if (state.getCollisionBoundingBox(world, pos) != null) {
+                //Not solid on top, but it might be nearly, like a dirt path, or a bottom slab.  Only a block that collides as one box can be.
+                mutableSurfaceAABBs.clear();
+                state.addCollisionBoxToList(world, pos, new AxisAlignedBB(pos), mutableSurfaceAABBs, null, false);
+                if (mutableSurfaceAABBs.size() == 1) {
+                    AxisAlignedBB box = mutableSurfaceAABBs.get(0);
+                    flags = getPartialTopFlags(box.minX - pos.getX(), box.minY - pos.getY(), box.minZ - pos.getZ(), box.maxX - pos.getX(), box.maxY - pos.getY(), box.maxZ - pos.getZ());
+                }
+            }
+        }
         return state.getMaterial().isLiquid() ? flags | BLOCK_LIQUID : flags;
     }
 

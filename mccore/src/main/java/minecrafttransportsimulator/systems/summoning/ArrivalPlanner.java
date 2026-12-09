@@ -281,12 +281,12 @@ final class ArrivalPlanner {
     boolean canWalk(double bearing, double distance) {
         double alongX = Math.sin(Math.toRadians(bearing));
         double alongZ = Math.cos(Math.toRadians(bearing));
-        int playerY = (int) Math.floor(player.y);
+        int playerY = TerrainMap.getRestingY(player.y);
         for (double along = WALK_SPACING; along <= distance + 1e-9; along += WALK_SPACING) {
             int x = (int) Math.floor(player.x + alongX * along);
             int z = (int) Math.floor(player.z + alongZ * along);
             TerrainMap terrain = checker.terrain;
-            boolean onLevel = terrain.isClear(x, playerY, z, TerrainMap.STEP_CLEARANCE, PLAYER_HEIGHT) && (terrain.isSolid(x, playerY - 1, z) || terrain.isSolid(x, playerY - 2, z));
+            boolean onLevel = terrain.isClear(x, playerY, z, TerrainMap.STEP_CLEARANCE, PLAYER_HEIGHT) && (terrain.isGround(x, playerY, z) || terrain.isGround(x, playerY - 1, z));
             boolean stepUp = terrain.isSolid(x, playerY, z) && terrain.isClear(x, playerY + 1, z, 0, PLAYER_HEIGHT);
             if (!onLevel && !stepUp) {
                 return false;
@@ -300,7 +300,7 @@ final class ArrivalPlanner {
      * park, and if it drives in, has a long enough run-in and can turn in at, or null if there isn't one.
      */
     private RouteGoal tryOrigin(double x, double z, double yaw, double cost) {
-        int playerY = (int) Math.floor(player.y);
+        int playerY = TerrainMap.getRestingY(player.y);
         for (int dy = 0; dy <= Math.max(settings.heightUp, settings.heightDown); ++dy) {
             for (int y : dy == 0 ? new int[] { playerY } : new int[] { playerY + dy, playerY - dy }) {
                 if ((y > playerY && y - playerY > settings.heightUp) || (y < playerY && playerY - y > settings.heightDown) || !checker.canPark(x, y, z, yaw)) {

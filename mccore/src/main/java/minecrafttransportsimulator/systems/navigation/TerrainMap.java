@@ -3,6 +3,7 @@ package minecrafttransportsimulator.systems.navigation;
 import minecrafttransportsimulator.baseclasses.LongIntMap;
 import minecrafttransportsimulator.baseclasses.LongPairIntMap;
 import minecrafttransportsimulator.baseclasses.Point3D;
+import minecrafttransportsimulator.mcinterface.AWrapperWorld;
 
 /**
  * What route planning knows about the blocks round where it's planning, cached, as planning asks about the same
@@ -11,6 +12,10 @@ import minecrafttransportsimulator.baseclasses.Point3D;
  * A surface is somewhere a wheel can rest: a block with a solid top, and room above it.  Its height is the y of the
  * block the wheel sits in, so a surface at y is the top of the solid block at y - 1.  A column can have several, like
  * a road with a bridge over it, so heights are always looked up near a height we already have.
+ * <p>
+ * Heights are whole blocks, and a wheel at height y may really be up to half a block higher: on a bottom slab or a
+ * carpet on the ground at y, which it rolls over, or on a bottom slab at y with nothing under it, like a slab bridge.
+ * Both are lower than {@link #STEP_CLEARANCE}, so the body is checked clear of them either way.
  *
  * @author HazedNapkin
  */
@@ -21,6 +26,12 @@ public final class TerrainMap {
      * carpets and snow lower than this, and the body passes over them.
      */
     public static final double STEP_CLEARANCE = 0.6;
+    /**
+     * Fewest blocks a low top like a bottom slab must be above solid ground to count as ground with nothing solid under
+     * it (see {@link #isGround}).  Three, so planning's usual looks one and two blocks above the ground need no lookup
+     * to rule a low top out.
+     */
+    private static final int LOW_TOP_DROP = 3;
     /**What the caches give for something not yet asked.  Block flags are never negative, and the other answers are 0 or 1.**/
     private static final int UNKNOWN = -1;
 
@@ -46,6 +57,42 @@ public final class TerrainMap {
 
     public boolean isLiquid(int x, int y, int z) {
         return (getBlock(x, y, z) & ITerrainQuery.LIQUID) != 0;
+    }
+
+    /**
+     * Returns true if a wheel can rest at height y in the column, leaving aside what's above: on the solid top of the
+     * block below, or on a low top in the block itself, like a bottom slab with nothing under it.
+     * <p>
+     * Low tops only count over liquid, or over a drop at least {@link #LOW_TOP_DROP} blocks deep, as a slab bridge is.
+     * Planning keeps asking about the heights just above the ground, and looking for a low top there would cost a world
+     * lookup each, for slab decks low over dry ground, which are rare and are left out.  Of the blocks still to ask
+     * about, those already known are asked first, so mostly none costs a lookup; the order doesn't change the answer.
+     */
+    public boolean isGround(int x, int y, int z) {
+        int below = getBlock(x, y - 1, z);
+        if ((below & ITerrainQuery.SOLID) != 0) {
+            return true;
+        } else if ((below & ITerrainQuery.LIQUID) != 0) {
+            return isLowTop(x, y, z);
+        } else if (blockCache.containsKey(blockKey(x, y, z))) {
+            return isLowTop(x, y, z) && isDrop(x, y, z);
+        } else {
+            return isDrop(x, y, z) && isLowTop(x, y, z);
+        }
+    }
+
+    /**True if nothing is solid on top in the {@link #LOW_TOP_DROP} blocks under height y.**/
+    private boolean isDrop(int x, int y, int z) {
+        for (int depth = 1; depth <= LOW_TOP_DROP; ++depth) {
+            if (isSolid(x, y - depth, z)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isLowTop(int x, int y, int z) {
+        return (getBlock(x, y, z) & ITerrainQuery.LOW_TOP) != 0;
     }
 
     private int getBlock(int x, int y, int z) {
@@ -90,11 +137,11 @@ public final class TerrainMap {
     }
 
     /**
-     * Returns true if a wheel can rest at height y in the column, with headroom blocks clear above it from
-     * {@link #STEP_CLEARANCE} up.  Liquid and unloaded columns never count.
+     * Returns true if a wheel can rest at height y in the column ({@link #isGround}), with headroom blocks clear above
+     * it from {@link #STEP_CLEARANCE} up.  Liquid and unloaded columns never count.
      */
     public boolean isSurface(int x, int y, int z, double headroom) {
-        return isLoaded(x, z) && isSolid(x, y - 1, z) && !isLiquid(x, y, z) && isClear(x, y, z, STEP_CLEARANCE, headroom);
+        return isLoaded(x, z) && isGround(x, y, z) && !isLiquid(x, y, z) && isClear(x, y, z, STEP_CLEARANCE, headroom);
     }
 
     /**
@@ -124,6 +171,14 @@ public final class TerrainMap {
     /**Returns true if no block is in the way on the straight line between the points.  Not cached, as lines are rarely asked twice.**/
     public boolean isLineClear(Point3D from, Point3D to) {
         return query.isLineClear(from.x, from.y, from.z, to.x, to.y, to.z);
+    }
+
+    /**
+     * Returns the height of the surface something resting at y is on, like a player's feet.  That's the block it's in,
+     * except on a block a little short of full, like a dirt path, where it's just under the top of the block below.
+     */
+    public static int getRestingY(double y) {
+        return (int) Math.floor(y + AWrapperWorld.NEAR_FULL_GAP);
     }
 
     public static long blockKey(int x, int y, int z) {

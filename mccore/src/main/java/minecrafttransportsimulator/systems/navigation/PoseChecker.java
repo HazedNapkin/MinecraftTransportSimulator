@@ -12,7 +12,9 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape.Columns;
  * vehicle's length, width and overhangs whichever way it faces.
  * <p>
  * Parking is strict: everything clear and every wheel on level ground, as the vehicle is put there.  Driving
- * lets the body pass over low bumps, pitch up onto steps, and wheels roll through dips, as it does when driving.
+ * lets the body pass over low bumps, pitch up onto steps, and wheels roll through dips, as it does when driving, and
+ * wheels run on any ground {@link TerrainMap#isGround} allows, like a bridge of bottom slabs.  Being strict, parking
+ * isn't on slabs, as nothing lower than {@link #PARKING_CLEARANCE} may be in the way.
  *
  * @author HazedNapkin
  */
@@ -99,7 +101,7 @@ public final class PoseChecker {
      * the vehicle's shape needs, so it still clears them if it strays that far off where it's meant to be.
      */
     public boolean canDrive(double x, int y, double z, double yaw, double margin) {
-        if (!terrain.isSolid((int) Math.floor(x), y - 1, (int) Math.floor(z))) {
+        if (!terrain.isGround((int) Math.floor(x), y, (int) Math.floor(z))) {
             return false;
         }
         shape.getFootprint(x, z, yaw, margin, footprint);
@@ -112,7 +114,7 @@ public final class PoseChecker {
         for (int i = 0; i < supports.count; ++i) {
             int supportX = supports.x[i];
             int supportZ = supports.z[i];
-            if (!terrain.isSolid(supportX, y - 1, supportZ) && !terrain.isSolid(supportX, y, supportZ) && !terrain.isSolid(supportX, y - 2, supportZ)) {
+            if (!terrain.isGround(supportX, y, supportZ) && !terrain.isGround(supportX, y + 1, supportZ) && !terrain.isGround(supportX, y - 1, supportZ)) {
                 return false;
             }
         }

@@ -157,6 +157,12 @@ final class SummonScenarios {
         //The player at the closed end of a short passage, with vehicles placed to drive in.
         places.add(new Place("passage", passage(), 0, false));
 
+        //A lane of dirt path, a sixteenth short of full blocks, between hedges, with the player standing on it.
+        places.add(new Place("pathlane", pathLane(), -1 / 16D, false));
+
+        //The player on an island, with a bridge of bottom slabs with nothing under it the only way over.
+        places.add(new Place("slabbridge", slabBridge(), 0, false));
+
         //Vehicles already nearby: in the open, nosed into an alley, in a street too narrow to turn round in, and out in
         //the open coming to a player at the end of a short passage.
         places.add(new Place("open", FakeTerrain.flat(80), 0, true).from(new Route.Pose(-14.5, 0, 16.5, 90, 0), "car", "bus", "tank"));
@@ -173,6 +179,19 @@ final class SummonScenarios {
     /**A passage 7 blocks wide and 14 long, closed behind the player at the origin, opening out along +Z onto flat ground.**/
     static FakeTerrain passage() {
         return FakeTerrain.flat(80).fill(-4, 0, -3, -4, 3, 12).fill(4, 0, -3, 4, 3, 12).fill(-4, 0, -3, 4, 3, -3);
+    }
+
+    /**A lane of dirt path 7 blocks wide along Z through the origin, between hedges 3 high from 40 blocks out one way to 40 the other.**/
+    static FakeTerrain pathLane() {
+        return FakeTerrain.flat(80).fillPartial(-3, -1, -80, 3, -1, 80, 15).fill(-4, 0, -40, -4, 2, 40).fill(4, 0, -40, 4, 2, 40);
+    }
+
+    /**
+     * An island 21 blocks across round the origin, joined along +Z to land from 13 blocks out by a bridge of bottom
+     * slabs 7 wide, with nothing under it or round the island.  The slabs are at ground level, so half a block up.
+     */
+    static FakeTerrain slabBridge() {
+        return new FakeTerrain().fill(-10, -1, -10, 10, -1, 4).fillPartial(-3, 0, 5, 3, 0, 12, 8).fill(-80, -1, 13, 80, -1, 80);
     }
 
     /**

@@ -569,7 +569,22 @@ public class WrapperWorld extends AWrapperWorld {
         BlockPos pos = BlockPos.containing(position.x, position.y, position.z);
         BlockState state = world.getBlockState(pos);
         Block block = state.getBlock();
-        int flags = block != null && !block.equals(Blocks.BARRIER) && state.isFaceSturdy(world, pos, Direction.UP) ? BLOCK_SOLID_TOP : 0;
+        int flags = 0;
+        if (block != null && !block.equals(Blocks.BARRIER)) {
+            if (state.isFaceSturdy(world, pos, Direction.UP)) {
+                flags = BLOCK_SOLID_TOP;
+            } else {
+                //Not solid on top, but it might be nearly, like a dirt path, or a bottom slab.  Only a block that collides as one box can be.
+                VoxelShape shape = state.getCollisionShape(world, pos);
+                if (!shape.isEmpty()) {
+                    AABB bounds = shape.bounds();
+                    flags = getPartialTopFlags(bounds.minX, bounds.minY, bounds.minZ, bounds.maxX, bounds.maxY, bounds.maxZ);
+                    if (flags != 0 && Shapes.joinIsNotEmpty(shape, Shapes.create(bounds), BooleanOp.NOT_SAME)) {
+                        flags = 0;
+                    }
+                }
+            }
+        }
         return state.liquid() ? flags | BLOCK_LIQUID : flags;
     }
 

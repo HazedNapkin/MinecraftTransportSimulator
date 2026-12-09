@@ -108,6 +108,31 @@ public class VehicleSummonManagerTest {
         assertEquals(LanguageSystem.INTERACT_PHONE_ARRIVED.key, first.lastMessage().key);
         assertEquals(LanguageSystem.INTERACT_PHONE_ARRIVED.key, otherPlayer.lastMessage().key);
     }
+
+    @Test
+    public void drivingCallsDoNotDiluteSearchTime() {
+        //Start a driving call first and advance it into DRIVE, then start a second call that plans.
+        VehicleSummonManager.startCall(world, first.id, vehicleID, "car");
+        for (int i = 0; i < 40 && VehicleSummonManager.isCalled(vehicleID); ++i) {
+            VehicleSummonManager.tickCalls(world, 100_000_000);
+            world.tick();
+            if (VehicleSummonManager.getJob(vehicleID) != null && VehicleSummonManager.getJob(vehicleID).getPhase() == VehicleSummonJob.Phase.DRIVE) {
+                break;
+            }
+        }
+        assertEquals(VehicleSummonJob.Phase.DRIVE, VehicleSummonManager.getJob(vehicleID).getPhase());
+        assertFalse("driving job isn't searching", VehicleSummonManager.getJob(vehicleID).isSearching());
+
+        UUID secondVehicleID = world.addVehicle(SummonScenarios.vehicle("car"), 30.5, 0.5, 0).phoneID;
+        VehicleSummonManager.startCall(world, second.id, secondVehicleID, "car");
+        //First tick moves it from LOCATE to PLAN_GROUND.
+        VehicleSummonManager.tickCalls(world, 100_000_000);
+        world.tick();
+        assertTrue("planning job is searching", VehicleSummonManager.getJob(secondVehicleID).isSearching());
+        //Next tick gives the single searching job the full budget (not split with the driving job).
+        VehicleSummonManager.tickCalls(world, 500_000_000);
+        assertEquals(VehicleSummonJob.Phase.DRIVE, VehicleSummonManager.getJob(secondVehicleID).getPhase());
+    }
     //-----COOLDOWN-----
 
     @Test

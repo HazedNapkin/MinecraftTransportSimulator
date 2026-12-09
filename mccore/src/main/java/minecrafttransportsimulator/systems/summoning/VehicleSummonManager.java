@@ -182,24 +182,27 @@ public final class VehicleSummonManager {
             searchTimeLeft = searchTimePerTick;
         }
 
-        //Share the search time left evenly between every call yet to tick this server tick, in this world and the
-        //worlds still to come, so the first world ticked doesn't take it all.  Time one doesn't use goes to the rest.
+        //Share the search time left evenly between every searching call yet to tick this server tick, in this world
+        //and the worlds still to come, so non-searching drives don't dilute it and the first world doesn't take it all.
         List<VehicleSummonJob> worldJobs = new ArrayList<>();
-        int callsLeft = 0;
+        int searchingLeft = 0;
         for (VehicleSummonJob job : jobs.values()) {
             if (job.world == world) {
                 worldJobs.add(job);
-                ++callsLeft;
-            } else if (!worldsTicked.contains(job.world)) {
-                ++callsLeft;
+                if (job.isSearching()) {
+                    ++searchingLeft;
+                }
+            } else if (!worldsTicked.contains(job.world) && job.isSearching()) {
+                ++searchingLeft;
             }
         }
         for (int i = 0; i < worldJobs.size(); ++i) {
             VehicleSummonJob job = worldJobs.get((firstJob + i) % worldJobs.size());
+            boolean searching = job.isSearching();
             long startTime = System.nanoTime();
             boolean done;
             try {
-                done = job.tick(getSearchTime(searchTimeLeft, callsLeft - i));
+                done = job.tick(searching ? getSearchTime(searchTimeLeft, searchingLeft) : 0);
             } catch (RuntimeException e) {
                 //A bug in one call mustn't take the server tick down with it, or leave the vehicle driving with no one at the wheel.
                 InterfaceManager.coreInterface.logError("Vehicle summon failed, stopping it: " + e);
@@ -207,7 +210,10 @@ public final class VehicleSummonManager {
                 job.fail();
                 done = true;
             }
-            searchTimeLeft -= System.nanoTime() - startTime;
+            if (searching) {
+                searchTimeLeft -= System.nanoTime() - startTime;
+                --searchingLeft;
+            }
             if (done) {
                 if (job.wasRefused()) {
                     refundCooldown(job.playerID, job.callTick);
@@ -225,6 +231,11 @@ public final class VehicleSummonManager {
     /**True if the vehicle is on a call.**/
     static boolean isCalled(UUID vehicleID) {
         return jobs.containsKey(vehicleID);
+    }
+
+    /**The call the vehicle is on, or null, for tests.**/
+    static VehicleSummonJob getJob(UUID vehicleID) {
+        return jobs.get(vehicleID);
     }
 
     /**Called every vehicle tick, on both sides, just before the vehicle is moved.**/

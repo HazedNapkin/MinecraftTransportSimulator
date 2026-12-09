@@ -546,6 +546,11 @@ final class VehicleSummonJob {
         return refused;
     }
 
+    /**True if this call is currently running a time-sliced search and needs a share of the tick's search budget.**/
+    boolean isSearching() {
+        return phase == Phase.FIND_SPOT || phase == Phase.PLAN_GROUND || phase == Phase.REPLAN || phase == Phase.PLAN_FLIGHT || phase == Phase.FIND_LANDING || (phase == Phase.DRIVE && followPlanner != null);
+    }
+
     /**The height the aircraft's origin flies at, for tests.**/
     double getCruiseY() {
         return cruiseY;

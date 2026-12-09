@@ -119,6 +119,17 @@ final class VehicleSummonJob {
      */
     private static final int MAX_OBSTACLE_WAIT = 20 * 10;
     /**
+     * How often the drive checks the route ahead still fits, as blocks may have been put on it since it was planned, in
+     * ticks.  It looks as far ahead as it goes by the next check, plus where a way round would set off from and what it
+     * takes to stop.  It checks every other pose, a block apart, as nothing a vehicle can't drive through fits between
+     * two of those, and at most so many, which at 30 km/h is as far as it looks.
+     */
+    static final int RECHECK_INTERVAL = 20;
+    private static final int RECHECK_STRIDE = 2;
+    private static final int MAX_RECHECK_POSES = 32;
+    /**How much further than it takes to stop it starts stopping short of a block found in its way, in blocks.**/
+    private static final double BLOCKED_LOOKAHEAD_MARGIN = 4;
+    /**
      * How often the drive checks whether the caller has walked off from where it's headed, in ticks, and how far they
      * must have gone for it to plan again to where they are now, in blocks, or its arrival gap if that's more.
      */
@@ -284,6 +295,12 @@ final class VehicleSummonJob {
     private double lastAlong;
     private double lastRudder;
     private boolean lastWaiting;
+
+    /**How far along the route the vehicle can get, in blocks from its start, before a block put in its way since it was planned, or -1 if nothing's been.**/
+    private double terrainBlockedAt = -1;
+    /**How many times the route ahead has been checked, and found to have a block in the way, for tests.**/
+    private int rechecks;
+    private int rechecksBlocked;
 
     //Following the caller.
     /**Plans the way to where the caller's moved to while the vehicle drives on, or null.**/
@@ -460,6 +477,15 @@ final class VehicleSummonJob {
     /**How many plans to follow the caller this call has started, for tests.**/
     int getFollows() {
         return follows;
+    }
+
+    /**How many times the route ahead has been checked for blocks put in the way, and found them, for tests.**/
+    int getRechecks() {
+        return rechecks;
+    }
+
+    int getRechecksBlocked() {
+        return rechecksBlocked;
     }
 
     /**True while a plan to follow the caller is being worked out, for tests.**/
@@ -1013,6 +1039,7 @@ final class VehicleSummonJob {
         others.maxWaitTicks = MAX_OBSTACLE_WAIT;
         giveWayToOthers = new GiveWay(others);
         obstacles.clear();
+        terrainBlockedAt = -1;
     }
 
     /**
@@ -1057,7 +1084,13 @@ final class VehicleSummonJob {
             //Something that isn't moving out of its way: deal with it as with anything else it's stuck behind.
             return onStuck(player);
         }
-        if (lastWaiting) {
+        recheckRoute(player, command, speed);
+        boolean blockedAhead = !command.pivot && terrainBlockedAt >= 0 && terrainBlockedAt - command.along <= driver.getStoppingDistance(speed) + BLOCKED_LOOKAHEAD_MARGIN;
+        if (blockedAhead && followPlanner == null && speed < DriveControls.HOLD_SPEED) {
+            //Stopped short of a block put in its way, with no way round it planned: deal with it as with being stuck.
+            return onStuck(player);
+        }
+        if (lastWaiting || blockedAhead) {
             //Stop short of what's in the way, or where it next changes direction if that's sooner, and hold there.
             double stopDistance = Math.max(0, command.legRemaining);
             if (way == GiveWay.State.WAITING) {
@@ -1065,6 +1098,9 @@ final class VehicleSummonJob {
             }
             if (otherWay == GiveWay.State.WAITING) {
                 stopDistance = Math.min(stopDistance, giveWayToOthers.getStopDistance(command.along));
+            }
+            if (blockedAhead) {
+                stopDistance = Math.min(stopDistance, Math.max(0, terrainBlockedAt - command.along));
             }
             applyControls(driver.stopWithin(command, speed, vehicle.isGoingInReverse(), stopDistance));
             //Waiting for them isn't being stuck, and the time it takes isn't the drive's.
@@ -1143,23 +1179,69 @@ final class VehicleSummonJob {
         if (followPlanner != null || phaseTicks % FOLLOW_CHECK_INTERVAL != 0 || follows >= MAX_FOLLOWS || command.reverse || (follows > 0 && world.getTime() - lastFollowTime < FOLLOW_MIN_INTERVAL)) {
             return;
         }
-        Point3D playerPosition = player.getPosition();
         double gap = vehicle.getArrivalGap() > 0 ? vehicle.getArrivalGap() : new ArrivalPlanner.Settings().gap;
-        if (horizontalDistance(playerPosition, planCenter) < Math.max(FOLLOW_MIN_MOVE, gap)) {
+        if (horizontalDistance(player.getPosition(), planCenter) < Math.max(FOLLOW_MIN_MOVE, gap)) {
             return;
         }
-        int start = getFollowStart(profile.distances, command.along, command.legRemaining, speed);
+        if (startPlanAhead(player, command, speed, command.legRemaining)) {
+            ++follows;
+            lastFollowTime = world.getTime();
+        }
+    }
+
+    /**
+     * Starts planning the way to where the caller is now from a little further along the route, no further on than the
+     * distance, so the vehicle drives on meanwhile: see {@link #stepFollow}.  Returns false, and starts nothing, if
+     * there's no room for that.
+     */
+    private boolean startPlanAhead(ISummonPlayer player, PathTracker.Command command, double speed, double distance) {
+        int start = getFollowStart(profile.distances, command.along, distance, speed);
         if (start < 0) {
-            return;
+            return false;
         }
         Route.Pose pose = route.poses.get(start);
         followStart = start;
-        followCenter = playerPosition.copy();
+        followCenter = player.getPosition().copy();
         followFrontAngle = getLookAngle(player);
         followPlanner = newPlanner(new TerrainMap(world.getTerrain()), followCenter, followFrontAngle, false);
         followPlanner.setStart(pose.x, pose.y, pose.z, pose.yaw);
-        ++follows;
-        lastFollowTime = world.getTime();
+        return true;
+    }
+
+    /**
+     * Every so often, checks the route ahead still fits on the world as it is now, as blocks may have been put on it
+     * since it was planned.  If one has, it plans a way round from before there, as when following the caller, and
+     * stops short of it meanwhile, or if there's no room to, stops and deals with it as with being stuck.  A fresh look
+     * at the world, at most {@link #MAX_RECHECK_POSES} poses of the route.
+     */
+    private void recheckRoute(ISummonPlayer player, PathTracker.Command command, double speed) {
+        if (phaseTicks % RECHECK_INTERVAL != 0 || command.pivot) {
+            return;
+        }
+        ++rechecks;
+        PoseChecker checker = new PoseChecker(new TerrainMap(world.getTerrain()), shape);
+        int i = Arrays.binarySearch(profile.distances, command.along);
+        i = i >= 0 ? i : -i - 1;
+        double fitsTo = command.along;
+        double distance = speed * (FOLLOW_LEAD_TIME + RECHECK_INTERVAL * DriveControls.TICK) + driver.getStoppingDistance(speed) + BLOCKED_LOOKAHEAD_MARGIN;
+        terrainBlockedAt = -1;
+        for (int checked = 0; checked < MAX_RECHECK_POSES && i < route.poses.size() && profile.distances[i] <= command.along + distance; i += RECHECK_STRIDE, ++checked) {
+            Route.Pose pose = route.poses.get(i);
+            if (!checker.canDrive(pose.x, pose.y, pose.z, pose.yaw)) {
+                terrainBlockedAt = fitsTo;
+                break;
+            }
+            fitsTo = profile.distances[i];
+        }
+        if (terrainBlockedAt < 0) {
+            return;
+        }
+        ++rechecksBlocked;
+        if (followPlanner == null || profile.distances[followStart] > terrainBlockedAt) {
+            //Nothing planned yet sets off before it.
+            followPlanner = null;
+            startPlanAhead(player, command, speed, Math.min(command.legRemaining, terrainBlockedAt - command.along));
+        }
     }
 
     /**

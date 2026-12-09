@@ -158,6 +158,8 @@ The fakes are in the summoning test package because they drive a `SimVehicle`; m
 
 **Change.** Every second or so, re-check the next few blocks of the route ahead with `PoseChecker.canDrive` against a fresh `TerrainMap`, bounded to a fixed number of poses. If one no longer fits, replan as in 3.1. Measure the world calls this adds and keep it small.
 
+**Done (2026-12-10), unverified in game.** Once a second of driving, the job checks every other pose of the route ahead (a block apart, at most 32 of them) with `PoseChecker.canDrive` on a fresh `TerrainMap`, as far as it goes before the next check, plus 3.1's 1.5-second lead and its stopping distance and 4 blocks. If one no longer fits, it plans a way round as 3.1 does, from before there, forward only, while it drives on, and joins it on when it's done. Meanwhile it stops short of the last pose that fits once that's within its stopping distance and 4 blocks; if it comes to a stop there with no way round planned, it's treated as stuck: parked, planned again from where it is (now knowing of the block, and allowed to back up), then brought to the player. On a 60-block drive in on open ground the checks ask the world 189 times each, 1,704 times over the drive, against 14,000 or more for planning any route. Tested in `VehicleSummonJobTest`: the checks on a clear drive (cost, and never a false alarm), a pillar put on the route 30 blocks ahead (driven round without stopping or replanning) and 18 blocks ahead (stopped short of, then replanned and arrived), never overlapping it. The scorecard doesn't run the job, so doesn't move.
+
 ---
 
 ## Phase 4: Stop in the right place with weak brakes

@@ -516,6 +516,106 @@ public class VehicleSummonJobTest {
         call.checkSafe();
     }
 
+    //-----BLOCKS PUT IN THE WAY-----
+
+    /**A car far away on flat open ground, placed 60 blocks out to drive in, so there's a long way to put a block on.**/
+    private static Call longDriveIn() {
+        Call call = openGround(FAR);
+        call.vehicle().summonDistance = 60;
+        return call;
+    }
+
+    /**Runs the call until it's just checked the route ahead, then puts a pillar 3 blocks across on the route the distance ahead.**/
+    private static void putPillarInTheWay(Call call, double ahead) {
+        call.runTo(Phase.DRIVE);
+        int rechecks = call.job.getRechecks();
+        assertTrue("checked the route", call.runUntil(() -> call.job.getRechecks() > rechecks));
+        Route route = call.job.getRoute();
+        Point3D position = call.vehicle().getPosition();
+        int nearest = 0;
+        for (int i = 0; i < route.poses.size(); ++i) {
+            Route.Pose pose = route.poses.get(i);
+            if (Math.hypot(pose.x - position.x, pose.z - position.z) < Math.hypot(route.poses.get(nearest).x - position.x, route.poses.get(nearest).z - position.z)) {
+                nearest = i;
+            }
+        }
+        int index = nearest + (int) Math.round(ahead / 0.5);
+        assertTrue("route long enough to put a pillar on", index < route.poses.size() - 20);
+        Route.Pose pose = route.poses.get(index);
+        int x = (int) Math.floor(pose.x);
+        int z = (int) Math.floor(pose.z);
+        call.world.terrain.fill(x - 1, pose.y, z - 1, x + 1, pose.y + 1, z + 1);
+    }
+
+    /**True if the vehicle fits where it is on the world as it is now.**/
+    private static boolean fits(Call call) {
+        FakeSummonVehicle vehicle = call.vehicle();
+        if (vehicle == null) {
+            //Mid-teleport.
+            return true;
+        }
+        PoseChecker checker = new PoseChecker(new TerrainMap(call.world.terrain), vehicle.type.shape);
+        return checker.canDrive(vehicle.getPosition().x, 0, vehicle.getPosition().z, vehicle.getYaw());
+    }
+
+    @Test
+    public void routeIsRecheckedCheaply() {
+        Call call = longDriveIn();
+        call.runTo(Phase.DRIVE);
+        int callsBefore = call.world.counter.getWorldCalls();
+        call.finish();
+        int checks = call.job.getRechecks();
+        int calls = call.world.counter.getWorldCalls() - callsBefore;
+        System.out.println(String.format("RECHECK %d checks over the drive asked the world %d times, %.0f a check", checks, calls, (double) calls / checks));
+        assertTrue("checked", checks > 2);
+        assertEquals("found blocks in the way", 0, call.job.getRechecksBlocked());
+        assertTrue(calls + " world calls for " + checks + " checks", calls <= checks * 400);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        call.checkSafe();
+    }
+
+    @Test
+    public void blockPutOnTheRouteFarAheadIsDrivenRound() {
+        Call call = longDriveIn();
+        putPillarInTheWay(call, 30);
+        boolean[] fitted = { true };
+        double[] slowest = { Double.MAX_VALUE };
+        call.runUntil(() -> {
+            fitted[0] &= fits(call);
+            if (call.vehicle() != null && call.distanceToPlayer() > ARRIVED_DISTANCE + 4) {
+                slowest[0] = Math.min(slowest[0], call.vehicle().getSpeed());
+            }
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertTrue("noticed", call.job.getRechecksBlocked() > 0);
+        assertTrue("drove through it", fitted[0]);
+        assertFalse("stopped to plan again", call.phasesSeen.contains(Phase.REPLAN));
+        assertTrue("slowed to " + slowest[0] + " on the way", slowest[0] > 0.5);
+        assertEquals("teleports", 1, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+    }
+
+    @Test
+    public void blockPutOnTheRouteNearAheadIsStoppedFor() {
+        //Too near to plan a way round as it drives on: it stops short, then plans again from there.
+        Call call = longDriveIn();
+        putPillarInTheWay(call, 18);
+        boolean[] fitted = { true };
+        call.runUntil(() -> {
+            fitted[0] &= fits(call);
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertTrue("noticed", call.job.getRechecksBlocked() > 0);
+        assertTrue("drove through it", fitted[0]);
+        assertTrue("replanned", call.phasesSeen.contains(Phase.REPLAN));
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        call.checkSafe();
+    }
+
     //-----FOLLOWING THE CALLER-----
 
     /**Runs a call until the vehicle's been driving in a few ticks.**/

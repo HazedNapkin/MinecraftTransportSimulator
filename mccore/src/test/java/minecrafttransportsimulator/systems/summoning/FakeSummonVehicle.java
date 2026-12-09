@@ -7,6 +7,7 @@ import java.util.UUID;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
+import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
@@ -17,7 +18,7 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
  * its controls, gear, parking brake and whether a call has marked it as driven.  It doesn't hit blocks driving: to make
  * it stuck, set {@link #jammed}.
  * <p>
- * Flown, it moves as {@link VehicleSummonFlight#apply} moves a real one: towards the target at up to the speed set,
+ * Flown, it moves as {@link FlightAutopilot#apply} moves a real one: towards the target at up to the speed set,
  * easing in as it nears it, and turning towards the heading set or the way it's going.  Flying, it's stopped by blocks
  * as MTS's collisions would stop it, across and up or down separately, and settles onto the ground it comes down on.
  *
@@ -26,7 +27,7 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
 final class FakeSummonVehicle implements ISummonVehicle {
     /**The least a control must change for the real vehicle to send it to clients.**/
     private static final double CONTROL_STEP = 0.005;
-    /**As {@link VehicleSummonFlight}: the fraction of the way to the target flown each tick near it, the fastest it turns in degrees a tick, and how much of what's left to turn it turns each tick.**/
+    /**As {@link FlightAutopilot}: the fraction of the way to the target flown each tick near it, the fastest it turns in degrees a tick, and how much of what's left to turn it turns each tick.**/
     private static final double FLY_APPROACH_RATE = 0.08;
     private static final double FLY_MAX_YAW_RATE = 3;
     private static final double FLY_TURN_RATE = 0.1;
@@ -103,7 +104,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
         syncPose();
     }
 
-    /**Moves it a tick towards its flight target, as {@link VehicleSummonFlight#apply} does, stopped by blocks.**/
+    /**Moves it a tick towards its flight target, as {@link FlightAutopilot#apply} does, stopped by blocks.**/
     private void fly() {
         double dx = flyTarget.x - sim.x;
         double dy = flyTarget.y - y;

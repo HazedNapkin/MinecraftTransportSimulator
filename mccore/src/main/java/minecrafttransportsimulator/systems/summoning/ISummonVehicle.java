@@ -74,7 +74,7 @@ interface ISummonVehicle extends IDrivenVehicle {
      */
     Saved remove(Point3D position, double yaw, double speed);
 
-    //Flying.  See VehicleSummonFlight.
+    //Flying.  See FlightAutopilot.
 
     /**Flies it to the target at up to the speed, in blocks a tick, overriding its own flight.**/
     void flyTo(Point3D target, double speed);

@@ -20,6 +20,7 @@ import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.packets.instances.PacketPlayerChatMessage;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
+import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 
 /**
  * Helpers for vehicle phone items.  Vehicles are registered on a phone by sneak-clicking them,
@@ -35,6 +36,11 @@ public final class VehiclePhone {
      * Saved with the vehicle, so the hold carries over a restart.
      */
     static final String VAR_FLY_HELD = "phone_fly_held";
+    /**
+     * What {@link FlightAutopilot}'s flag was called when it was only for calls, which vehicles saved before then still
+     * have.  Read by {@link #holdIfFlownBefore}, which can go once vehicles saved that long ago are rare.
+     */
+    private static final String VAR_FLY_BEFORE_AUTOPILOT = "phone_fly";
     /**
      * Set on a ground vehicle while a call is driving it, so if the call goes without letting go of the controls, as
      * when the vehicle unloads mid-drive or the server stops, it's parked once it's loaded again.  Saved with the
@@ -153,7 +159,7 @@ public final class VehiclePhone {
      * otherwise it'd be left to its own flight physics and could fall.  Server only.
      */
     static void holdInAir(EntityVehicleF_Physics vehicle) {
-        VehicleSummonFlight.flyTo(vehicle, vehicle.position.copy(), HOLD_SPEED);
+        FlightAutopilot.flyTo(vehicle, vehicle.position.copy(), HOLD_SPEED);
         setIfChanged(vehicle, VAR_FLY_HELD, 1);
     }
 
@@ -162,8 +168,20 @@ public final class VehiclePhone {
      * its own flight physics, set up as it was before the call.  Server only.
      */
     static void releaseHold(EntityVehicleF_Physics vehicle) {
-        VehicleSummonFlight.stop(vehicle);
+        FlightAutopilot.stop(vehicle);
         setIfChanged(vehicle, VAR_FLY_HELD, 0);
+    }
+
+    /**
+     * Holds an aircraft in the sky that was saved being flown by a call before flying moved to {@link FlightAutopilot},
+     * under the old name, which nothing flies any more, so it isn't left to fall.  Server only.
+     */
+    static void holdIfFlownBefore(EntityVehicleF_Physics vehicle) {
+        ComputedVariable flown = vehicle.getOrCreateVariable(VAR_FLY_BEFORE_AUTOPILOT);
+        if (flown.isActive) {
+            flown.setTo(0, true);
+            holdInAir(vehicle);
+        }
     }
 
     /**True if a player is riding anywhere in the vehicle.**/

@@ -1,29 +1,29 @@
-package minecrafttransportsimulator.systems.summoning;
+package minecrafttransportsimulator.systems.navigation;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 
 /**
- * Flies a summoned aircraft to a point, ignoring its normal flight physics.
+ * Flies an aircraft to a point, ignoring its normal flight physics: anything that needs an aircraft to fly itself
+ * somewhere, like a vehicle summoned by phone, sets a target and it's flown there.
  * <p>
- * The server's summon job sets the target in variables on the vehicle, which are synced to clients.
- * This runs on both sides every tick, just before the vehicle is moved, so clients fly the
- * same path instead of fighting server corrections.  It overrides the vehicle's motion and
- * rotation for the tick, so collisions still apply.
+ * The target is set on the server in variables on the vehicle, which are saved with it and synced to clients.  This
+ * runs on both sides every tick, just before the vehicle is moved, so clients fly the same path instead of fighting
+ * server corrections.  It overrides the vehicle's motion and rotation for the tick, so collisions still apply.
  *
  * @author HazedNapkin
  */
-public final class VehicleSummonFlight {
-    static final String VAR_ACTIVE = "phone_fly";
-    static final String VAR_X = "phone_fly_x";
-    static final String VAR_Y = "phone_fly_y";
-    static final String VAR_Z = "phone_fly_z";
+public final class FlightAutopilot {
+    private static final String VAR_ACTIVE = "autopilot_fly";
+    private static final String VAR_X = "autopilot_fly_x";
+    private static final String VAR_Y = "autopilot_fly_y";
+    private static final String VAR_Z = "autopilot_fly_z";
     /**Top speed, in blocks per tick.**/
-    static final String VAR_SPEED = "phone_fly_speed";
+    private static final String VAR_SPEED = "autopilot_fly_speed";
     /**If set, the heading to turn to, even while moving sideways.**/
-    static final String VAR_TURN = "phone_fly_turn";
-    static final String VAR_YAW = "phone_fly_yaw";
+    private static final String VAR_TURN = "autopilot_fly_turn";
+    private static final String VAR_YAW = "autopilot_fly_yaw";
 
     /**Fraction of the remaining distance covered each tick, so we ease into the target.**/
     private static final double APPROACH_RATE = 0.08;
@@ -31,10 +31,13 @@ public final class VehicleSummonFlight {
     private static final double LEVEL_RATE = 0.15;
     /**Fastest the aircraft turns to face where it's going, in degrees per tick.**/
     private static final double MAX_YAW_RATE = 3;
+    /**How near a heading an aircraft must face to count as facing it, in degrees.**/
+    private static final double FACING_TOLERANCE = 1.5;
 
-    private VehicleSummonFlight() {
+    private FlightAutopilot() {
     }
 
+    /**Flies the vehicle a tick towards its target, if it has one.  Both sides, just before the vehicle is moved.**/
     public static void apply(EntityVehicleF_Physics vehicle) {
         if (!vehicle.getOrCreateVariable(VAR_ACTIVE).isActive) {
             return;
@@ -58,12 +61,18 @@ public final class VehicleSummonFlight {
         vehicle.rotation.angles.set(-vehicle.orientation.angles.x * LEVEL_RATE, yawDelta, -vehicle.orientation.angles.z * LEVEL_RATE);
     }
 
-    static Point3D getTarget(EntityVehicleF_Physics vehicle) {
+    /**Where the vehicle is being flown to.**/
+    public static Point3D getTarget(EntityVehicleF_Physics vehicle) {
         return new Point3D(vehicle.getOrCreateVariable(VAR_X).currentValue, vehicle.getOrCreateVariable(VAR_Y).currentValue, vehicle.getOrCreateVariable(VAR_Z).currentValue);
     }
 
-    /**Server only: points the aircraft at a new target.**/
-    static void flyTo(EntityVehicleF_Physics vehicle, Point3D target, double speed) {
+    /**True while the vehicle is being flown.**/
+    public static boolean isActive(EntityVehicleF_Physics vehicle) {
+        return vehicle.getOrCreateVariable(VAR_ACTIVE).isActive;
+    }
+
+    /**Server only: points the aircraft at a new target, to fly to at up to the speed in blocks a tick.**/
+    public static void flyTo(EntityVehicleF_Physics vehicle, Point3D target, double speed) {
         vehicle.getOrCreateVariable(VAR_X).setTo(target.x, true);
         vehicle.getOrCreateVariable(VAR_Y).setTo(target.y, true);
         vehicle.getOrCreateVariable(VAR_Z).setTo(target.z, true);
@@ -72,18 +81,18 @@ public final class VehicleSummonFlight {
     }
 
     /**Server only: turns the aircraft smoothly to face the yaw, whichever way it's moving, until it stops.**/
-    static void turnTo(EntityVehicleF_Physics vehicle, double yaw) {
+    public static void turnTo(EntityVehicleF_Physics vehicle, double yaw) {
         vehicle.getOrCreateVariable(VAR_YAW).setTo(yaw, true);
         vehicle.getOrCreateVariable(VAR_TURN).setTo(1, true);
     }
 
-    /**True if an aircraft facing currentYaw is within a degree and a half of the yaw.**/
-    static boolean isFacing(double currentYaw, double yaw) {
-        return Math.abs(RotationMatrix.clampAngle(yaw - currentYaw)) < 1.5;
+    /**True if an aircraft facing currentYaw is within {@link #FACING_TOLERANCE} of the yaw.**/
+    public static boolean isFacing(double currentYaw, double yaw) {
+        return Math.abs(RotationMatrix.clampAngle(yaw - currentYaw)) < FACING_TOLERANCE;
     }
 
     /**Server only: hands the aircraft back to its normal physics.**/
-    static void stop(EntityVehicleF_Physics vehicle) {
+    public static void stop(EntityVehicleF_Physics vehicle) {
         vehicle.getOrCreateVariable(VAR_ACTIVE).setTo(0, true);
         vehicle.getOrCreateVariable(VAR_TURN).setTo(0, true);
     }

@@ -23,7 +23,7 @@ When goals conflict, the earlier one wins. A cheaper search that sometimes fails
 
 The code is in two packages under `mccore/src/main/java/minecrafttransportsimulator/systems/`, with tests in the same packages under `mccore/src/test/java/`:
 
-- **`navigation/`** is general ground-vehicle route planning and driving: the terrain, the vehicle's shape and steering, the route search, and the autopilot that drives a route. It knows nothing about phones, players or summoning, so anything else that needs a vehicle to drive itself somewhere (AI traffic, a tow truck, a parking command) can use it. It must never import from `summoning`.
+- **`navigation/`** is general vehicle route planning, driving and flying: the terrain, the vehicle's shape and steering, the route search, the autopilot that drives a route, and the one that flies an aircraft to a point. It knows nothing about phones, players or summoning, so anything else that needs a vehicle to drive itself somewhere (AI traffic, a tow truck, a parking command) can use it. It must never import from `summoning`.
 - **`summoning/`** is the phone feature: what a call is, where the vehicle should pull up and set off from, and the job that runs one call using `navigation`.
 
 | Stage | Package | Class | Role |
@@ -42,7 +42,7 @@ The code is in two packages under `mccore/src/main/java/minecrafttransportsimula
 | 4 | navigation | `HybridSearch`, `AnalyticPaths` | Hybrid A* forward from the starts to the goals, joining the run-in exactly with Dubins or Reeds-Shepp curves. Reversing and turning on the spot only when they save a lot. |
 | 5 | navigation | `PathSmoother`, `Route`, `RouteGoal` | Eases the steering between arcs, re-checking fit. The route is poses half a block apart, each with its curvature. |
 | Driving | navigation | `SpeedProfile`, `PathTracker`, `DriveControls` | Speeds along the route, steering and target speed each tick, and what that means for pedals and gears. `DriveControls` learns the vehicle's brakes and coasting as it goes. |
-| Flying | summoning | `VehicleSummonFlight` | Moves an aircraft to a target, on both sides, from synced variables. |
+| Flying | navigation | `FlightAutopilot`, `FlightCorridor` | Moves an aircraft to a target, on both sides, from synced variables; and works out, a slice at a time, how high to fly to clear everything on the way. |
 | Debug | summoning | `VehicleSummonDebug`, `SummonPlanReport`, `SummonDriveReport` | Markers and chat reports when the `summonDebug` config is on. |
 
 Small helpers that are not about vehicles at all go in `baseclasses`, next to what they work on: `RotationMatrix.clampAngle` wraps a heading difference to -180..180 for every class here.

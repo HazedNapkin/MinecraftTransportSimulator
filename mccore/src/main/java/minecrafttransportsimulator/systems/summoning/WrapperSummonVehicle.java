@@ -13,6 +13,7 @@ import minecrafttransportsimulator.mcinterface.AWrapperWorld;
 import minecrafttransportsimulator.mcinterface.IWrapperNBT;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.systems.ConfigSystem;
+import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 import minecrafttransportsimulator.systems.navigation.WrapperDrivenVehicle;
 
@@ -169,22 +170,22 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
 
     @Override
     public void flyTo(Point3D target, double speed) {
-        VehicleSummonFlight.flyTo(vehicle, target, speed);
+        FlightAutopilot.flyTo(vehicle, target, speed);
     }
 
     @Override
     public void turnTo(double yaw) {
-        VehicleSummonFlight.turnTo(vehicle, yaw);
+        FlightAutopilot.turnTo(vehicle, yaw);
     }
 
     @Override
     public void stopFlight() {
-        VehicleSummonFlight.stop(vehicle);
+        FlightAutopilot.stop(vehicle);
     }
 
     @Override
     public boolean isFlown() {
-        return vehicle.getOrCreateVariable(VehicleSummonFlight.VAR_ACTIVE).isActive;
+        return FlightAutopilot.isActive(vehicle);
     }
 
     @Override

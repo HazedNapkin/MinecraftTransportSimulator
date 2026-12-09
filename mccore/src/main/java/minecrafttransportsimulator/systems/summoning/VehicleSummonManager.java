@@ -16,6 +16,7 @@ import minecrafttransportsimulator.mcinterface.IWrapperPlayer;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.packets.instances.PacketVehiclePhoneAction.PhoneAction;
 import minecrafttransportsimulator.systems.LanguageSystem;
+import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.summoning.VehiclePhone.PhoneEntry;
 
 /**
@@ -130,8 +131,9 @@ public final class VehicleSummonManager {
                     //Left driving by a call that no longer exists, like one cut off by the vehicle unloading.  Park it.
                     new WrapperSummonVehicle(vehicle).park();
                 }
+                VehiclePhone.holdIfFlownBefore(vehicle);
                 boolean held = vehicle.getOrCreateVariable(VehiclePhone.VAR_FLY_HELD).isActive;
-                if (!held && vehicle.getOrCreateVariable(VehicleSummonFlight.VAR_ACTIVE).isActive && !jobs.containsKey(VehiclePhone.getPhoneID(vehicle))) {
+                if (!held && FlightAutopilot.isActive(vehicle) && !jobs.containsKey(VehiclePhone.getPhoneID(vehicle))) {
                     //Flight left on from a call that no longer exists, like one cut off by a restart.  Hold it where it is.
                     VehiclePhone.holdInAir(vehicle);
                 } else if (held && VehiclePhone.hasPlayerRider(vehicle)) {
@@ -140,7 +142,7 @@ public final class VehicleSummonManager {
                 }
             }
         }
-        VehicleSummonFlight.apply(vehicle);
+        FlightAutopilot.apply(vehicle);
     }
 
     /**What jobs in the world see of it, made the first time it's asked for.**/

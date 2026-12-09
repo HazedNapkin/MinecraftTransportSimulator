@@ -10,6 +10,7 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
+import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.FlightCorridor;
 import minecrafttransportsimulator.systems.navigation.GiveWay;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
@@ -1406,7 +1407,7 @@ final class VehicleSummonJob {
     }
 
     private boolean isFacingLandingHeading() {
-        return VehicleSummonFlight.isFacing(vehicle.getYaw(), landingYaw);
+        return FlightAutopilot.isFacing(vehicle.getYaw(), landingYaw);
     }
 
     /**

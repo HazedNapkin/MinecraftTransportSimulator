@@ -39,9 +39,11 @@ None of this changes behaviour; the scorecard is unchanged.
 **Still to generalise.** Each is general in principle but tied to summoning in practice. Do each when a step next touches it, or when something else needs it:
 
 - **`VehicleSummonFlight`** is a general "fly this aircraft to a point" autopilot. Its synced variables are named `phone_fly_*` and are saved with vehicles, so renaming them needs the guard in `VehicleSummonManager.onVehicleTick` to read the old names for a while. Move it to `navigation` as a flight autopilot when Phase 7 changes it.
+
+  **Done (2026-12-10), unverified in game.** It's `navigation/FlightAutopilot` now, with its variables named `autopilot_fly*`. An aircraft saved while a call flew it under the old `phone_fly` flag is held in the air by `VehiclePhone.holdIfFlownBefore`, called from the once-a-second guard in `onVehicleTick`; that can go once vehicles saved before this are rare. `phone_fly_held` keeps its name, as holding an aircraft for a rider is the phone's.
 - **`VehicleLocationTracker`** finds any vehicle's last saved position, but is keyed by phone ID. Keying it by `uniqueUUID`, or by any ID the caller chooses, would let other features find unloaded vehicles. Look at this with the open `TELEPORT_SPAWN` question in 1.4, which may change which ID survives a teleport.
 - **`VehicleSummonDebug` and `PacketVehicleSummonDebug`** draw markers on a vehicle for debugging. Nothing in them is summon-specific except the config switch and the name.
-- **Phase 2's job interfaces**: done for vehicle control (`navigation/IDrivenVehicle`). The rest of `ISummonVehicle` is tied to summoning by its saved variable names (`phone_drive`, `phone_fly_*`) and goes with `VehicleSummonFlight` when that moves.
+- **Phase 2's job interfaces**: done for vehicle control (`navigation/IDrivenVehicle`). The rest of `ISummonVehicle` is tied to summoning by its saved variable names (`phone_drive`, `phone_fly_held`); flying itself is general now (`FlightAutopilot`).
 - **Phase 5.1's primitive maps** belong in `baseclasses` if they are written, as nothing about them is specific to planning.
 
 ---

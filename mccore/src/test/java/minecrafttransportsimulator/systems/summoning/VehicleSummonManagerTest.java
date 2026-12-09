@@ -16,7 +16,7 @@ import minecrafttransportsimulator.systems.navigation.FakeTerrain;
 
 /**
  * Tests what {@link VehicleSummonManager} decides about calls, in {@link FakeSummonWorld}s: who is told when a call
- * is taken over, and how search time is shared between calls.
+ * is taken over, how search time is shared between calls, and how long a player waits between calls.
  *
  * @author HazedNapkin
  */
@@ -107,5 +107,29 @@ public class VehicleSummonManagerTest {
         assertFalse("other world's call finished", VehicleSummonManager.isCalled(otherVehicleID));
         assertEquals(LanguageSystem.INTERACT_PHONE_ARRIVED.key, first.lastMessage().key);
         assertEquals(LanguageSystem.INTERACT_PHONE_ARRIVED.key, otherPlayer.lastMessage().key);
+    }
+    //-----COOLDOWN-----
+
+    @Test
+    public void callingAgainMustWaitForTheCooldown() {
+        assertEquals(0, VehicleSummonManager.useCooldown(first.id, 100));
+        assertEquals(100, VehicleSummonManager.useCooldown(first.id, 100));
+        assertEquals("another player", 0, VehicleSummonManager.useCooldown(second.id, 100));
+        //The first tick only starts the count.
+        for (int i = 0; i < 41; ++i) {
+            VehicleSummonManager.tickCalls(world, 0);
+        }
+        assertEquals(60, VehicleSummonManager.useCooldown(first.id, 100));
+        for (int i = 0; i < 60; ++i) {
+            VehicleSummonManager.tickCalls(world, 0);
+        }
+        assertEquals(0, VehicleSummonManager.useCooldown(first.id, 100));
+        assertEquals(100, VehicleSummonManager.useCooldown(first.id, 100));
+    }
+
+    @Test
+    public void noCooldownNeverWaits() {
+        assertEquals(0, VehicleSummonManager.useCooldown(first.id, 0));
+        assertEquals(0, VehicleSummonManager.useCooldown(first.id, 0));
     }
 }

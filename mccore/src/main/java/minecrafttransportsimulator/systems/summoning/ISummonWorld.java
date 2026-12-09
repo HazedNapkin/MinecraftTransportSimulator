@@ -44,6 +44,9 @@ interface ISummonWorld {
     /**The height of the top of the world.**/
     long getMaxHeight();
 
+    /**Furthest a vehicle may be called from, in blocks across, or 0 for no limit: the summonMaxDistance config.**/
+    double getMaxCallDistance();
+
     /**True if summon debugging is on, which tells the player more and shows them markers.**/
     boolean isDebugEnabled();
 

@@ -8,6 +8,7 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.mcinterface.AWrapperWorld;
 import minecrafttransportsimulator.mcinterface.IWrapperPlayer;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
+import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 
 /**
@@ -85,6 +86,11 @@ final class WrapperSummonWorld implements ISummonWorld {
     @Override
     public long getMaxHeight() {
         return world.getMaxHeight();
+    }
+
+    @Override
+    public double getMaxCallDistance() {
+        return ConfigSystem.settings.general.summonMaxDistance.value;
     }
 
     @Override

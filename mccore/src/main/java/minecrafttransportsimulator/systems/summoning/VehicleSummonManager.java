@@ -1,6 +1,7 @@
 package minecrafttransportsimulator.systems.summoning;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -46,6 +47,9 @@ public final class VehicleSummonManager {
     private static long searchTimeLeft;
     /**Which call goes first each tick, rotating so none of them always gets what's left over.**/
     private static int firstJob;
+    /**Server ticks counted so far, and the tick each player last called a vehicle on, for the summonCooldown config.**/
+    private static long serverTicks;
+    private static final Map<UUID, Long> lastCalls = new HashMap<>();
 
     private VehicleSummonManager() {
     }
@@ -71,6 +75,15 @@ public final class VehicleSummonManager {
 
         switch (action) {
             case SUMMON: {
+                if (!ConfigSystem.settings.general.summonEnabled.value) {
+                    VehiclePhone.message(player, LanguageSystem.INTERACT_PHONE_DISABLED, entry.name);
+                    break;
+                }
+                long cooldownLeft = useCooldown(player.getID(), ConfigSystem.settings.general.summonCooldown.value * 20L);
+                if (cooldownLeft > 0) {
+                    VehiclePhone.message(player, LanguageSystem.INTERACT_PHONE_COOLDOWN, (cooldownLeft + 19) / 20);
+                    break;
+                }
                 startCall(getSummonWorld(world), player.getID(), vehicleID, entry.name);
                 break;
             }
@@ -87,6 +100,24 @@ public final class VehicleSummonManager {
                 break;
             }
         }
+    }
+
+    /**
+     * Checks whether the player may call a vehicle yet, with the cooldown in ticks between their calls, and if they
+     * may, starts their cooldown again.  Returns how many ticks they must still wait, or 0 if they may call now.
+     */
+    static long useCooldown(UUID playerID, long cooldownTicks) {
+        if (cooldownTicks <= 0) {
+            return 0;
+        }
+        Long lastCall = lastCalls.get(playerID);
+        if (lastCall != null && lastCall + cooldownTicks > serverTicks) {
+            return lastCall + cooldownTicks - serverTicks;
+        }
+        //Forget everyone who may call again, so this doesn't keep every player who's ever called.
+        lastCalls.values().removeIf(time -> time + cooldownTicks <= serverTicks);
+        lastCalls.put(playerID, serverTicks);
+        return 0;
     }
 
     /**Starts a call to the vehicle for the player, in place of any call it's already on.**/
@@ -134,6 +165,7 @@ public final class VehicleSummonManager {
             worldsTicked.clear();
             worldsTicked.add(world);
             ++firstJob;
+            ++serverTicks;
         }
         if (worldsTicked.size() == 1) {
             searchTimeLeft = searchTimePerTick;

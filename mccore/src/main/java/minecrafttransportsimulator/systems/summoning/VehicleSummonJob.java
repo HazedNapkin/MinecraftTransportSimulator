@@ -365,6 +365,11 @@ final class VehicleSummonJob {
                     message(player, LanguageSystem.INTERACT_PHONE_NOTFOUND);
                     return true;
                 }
+                if (isBeyondCallRange(player, lastPosition)) {
+                    //Refuse before loading its chunk, as that's all it would be loaded for.
+                    message(player, LanguageSystem.INTERACT_PHONE_TOOFAR);
+                    return true;
+                }
                 forcedChunk = lastPosition;
                 world.keepChunkLoaded(forcedChunk);
                 message(player, LanguageSystem.INTERACT_PHONE_CALLING);
@@ -391,6 +396,13 @@ final class VehicleSummonJob {
         //An earlier call that was cut off may have left it with the controls on.  Hold it still while this one works out what to do.
         if (vehicle.isMarkedDriving()) {
             park();
+        }
+
+        //The server may limit how far away a vehicle can be called from.
+        if (isBeyondCallRange(player, vehicle.getPosition())) {
+            message(player, LanguageSystem.INTERACT_PHONE_TOOFAR);
+            releaseChunk();
+            return true;
         }
 
         //Check the caller may still call it.  Its owner may have given it a key since it was registered on this phone.
@@ -441,6 +453,12 @@ final class VehicleSummonJob {
             return teleportAircraftToGround(player);
         }
         return startGroundPlanning(player);
+    }
+
+    /**True if the position is further across from the player than the server lets vehicles be called from.**/
+    private boolean isBeyondCallRange(ISummonPlayer player, Point3D position) {
+        double maxDistance = world.getMaxCallDistance();
+        return maxDistance > 0 && horizontalDistance(player.getPosition(), position) > maxDistance;
     }
 
     /**Stops keeping the vehicle's old chunk loaded.  It unloads on its own shortly after.**/

@@ -252,6 +252,8 @@ Flight has no tests until Phase 2 covers it. Do this phase after Phase 2.
 - a cooldown per player between calls;
 - a maximum distance a vehicle may be summoned from, with 0 meaning unlimited.
 
+**Done (2026-12-10), unverified in game.** Config `summonEnabled` (default true), `summonCooldown` (seconds, default 0) and `summonMaxDistance` (blocks across, default 0). The switch and the cooldown are checked in `handleAction`, with `INTERACT_PHONE_DISABLED` and `INTERACT_PHONE_COOLDOWN`; the cooldown counts server ticks and starts on every call the switch and cooldown let through. The distance is checked in `locate()`, where the vehicle's position is known, before its chunk is loaded when it isn't loaded, with `INTERACT_PHONE_TOOFAR`. Tested in `VehicleSummonJobTest` and `VehicleSummonManagerTest`; the switch has no test, as the manager reads it straight from the config.
+
 ---
 
 ## Phase 9: Calibrate the simulator

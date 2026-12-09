@@ -512,6 +512,26 @@ public class VehicleSummonJobTest {
     }
 
     @Test
+    public void aircraftComesToPlayerUnderALoneBlock() {
+        //Like a lamp hanging over them.
+        Call call = aircraft(FakeTerrain.flat(150).fill(0, 4, 0, 0, 4, 0), FAR);
+        call.finish();
+        checkLanded(call);
+    }
+
+    @Test
+    public void aircraftWontComeToPlayerUnderARoof() {
+        for (int[] roof : new int[][] { { -1, -1, 1, 1 }, { 1, -3, 4, 3 }, { -1, 0, 0, 0 } }) {
+            //Over them, off to one side of them but still over their edge, and just two blocks.
+            Call call = aircraft(FakeTerrain.flat(150).fill(roof[0], 6, roof[1], roof[2], 6, roof[3]), FAR);
+            call.finish();
+            assertLastMessage(call, LanguageSystem.INTERACT_PHONE_INDOORS);
+            assertEquals("teleports", 0, call.world.teleports);
+            call.checkSafe();
+        }
+    }
+
+    @Test
     public void aircraftWithNowhereToLandHovers() {
         //Water everywhere it could land.
         FakeTerrain terrain = FakeTerrain.flat(150);

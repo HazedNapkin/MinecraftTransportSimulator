@@ -247,6 +247,8 @@ Flight has no tests until Phase 2 covers it. Do this phase after Phase 2.
 
 **Change.** Count only blocks that would stop the aircraft, using a collision check, and consider requiring more than a single block. Keep it conservative: landing on a roof the player is under is worse than refusing.
 
+**Done (2026-12-10), unverified in game.** The check is a collision check (`isClear`) of the column above head height, up to the top of the world, in the player's block column and the eight round it, and the player is indoors if at least two of those nine are covered. So things with no collision (torches, vines, flowers, signs on recent versions) no longer count, and nor does a lone block overhead, like a hanging lamp; anything more, even two blocks or a roof whose edge is over them, still refuses. Leaves do collide, so standing under a tree's canopy still refuses: they'd stop the aircraft, and telling leaves from a roof would need more than collisions. Tested in `VehicleSummonJobTest`: a lone block overhead lets it come, and a roof over them, a roof edge beside them and two blocks overhead don't.
+
 ---
 
 ## Phase 8: Server controls

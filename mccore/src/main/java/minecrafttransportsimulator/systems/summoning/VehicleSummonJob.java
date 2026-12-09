@@ -119,6 +119,11 @@ final class VehicleSummonJob {
      * aircraft is wide, and at most this, so nothing two blocks across can stand unseen between them.
      */
     private static final int MAX_CORRIDOR_STRIDE = 2;
+    /**
+     * How many of the block columns round the player, theirs included, must have something overhead for them to be
+     * under a roof, which a fly-in can't reach: more than one, so a lone block overhead doesn't count.
+     */
+    private static final int INDOORS_MIN_COVERED = 2;
     /**How far down from cruise height to look for the ground to land on, in blocks.**/
     private static final int LANDING_SEARCH_DEPTH = 128;
     private static final double FLY_SPEED = 1.0;
@@ -1497,12 +1502,27 @@ final class VehicleSummonJob {
         return TerrainMap.NO_SURFACE;
     }
 
-    /**True if anything above the player's head up to the top of the world would stop an aircraft.  One question of the world.**/
+    /**
+     * True if the player's under a roof: in the block column they're in and the eight round it, at least
+     * {@link #INDOORS_MIN_COVERED} have something above head height, up to the top of the world, that would stop an
+     * aircraft.  A lone block overhead, like a lamp or a sign arm, isn't a roof, but anything more is taken as one, as
+     * landing on a roof over the player is worse than not coming.  One question of the world for each column.
+     */
     private boolean isIndoors(ISummonPlayer player) {
         Point3D position = player.getPosition();
+        int x = (int) Math.floor(position.x);
         int y = (int) Math.floor(position.y);
-        double top = Math.min(world.getMaxHeight(), position.y + 256);
-        return !landingChecker.terrain.isClear((int) Math.floor(position.x), y, (int) Math.floor(position.z), 2, top - y);
+        int z = (int) Math.floor(position.z);
+        double top = Math.min(world.getMaxHeight(), position.y + 256) - y;
+        int covered = 0;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dz = -1; dz <= 1; ++dz) {
+                if (!landingChecker.terrain.isClear(x + dx, y, z + dz, 2, top) && ++covered >= INDOORS_MIN_COVERED) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     //-----CONTROLS-----

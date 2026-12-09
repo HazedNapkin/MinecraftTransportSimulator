@@ -110,37 +110,53 @@ public final class GiveWay {
      * Something it's already touching is at along.
      */
     public static double findBlocked(Route route, double[] distances, VehicleShape shape, double along, double lookahead, double x, double y, double z, double radius, double height) {
+        return findBlocked(route, distances, shape, along, lookahead, x, y, z, x, y + height, z, radius);
+    }
+
+    /**
+     * Like {@link #findBlocked(Route, double[], VehicleShape, double, double, double, double, double, double, double)},
+     * but for something taking up the box from minX, minY, minZ to maxX, maxY, maxZ, like another vehicle: where the
+     * vehicle would first come within margin of it across the ground, or -1.
+     */
+    public static double findBlocked(Route route, double[] distances, VehicleShape shape, double along, double lookahead, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double margin) {
         List<Route.Pose> poses = route.poses;
+        double x = (minX + maxX) / 2;
+        double z = (minZ + maxZ) / 2;
+        double halfX = (maxX - minX) / 2;
+        double halfZ = (maxZ - minZ) / 2;
         //Start from the pose it's at or just past.
         int i = Arrays.binarySearch(distances, along);
         i = i >= 0 ? i : Math.max(0, -i - 2);
         double end = along + lookahead;
-        double reach = shape.radius() + radius;
+        double reach = shape.radius() + Math.hypot(halfX, halfZ) + margin;
         for (; i < poses.size() && distances[i] <= end; ++i) {
             Route.Pose pose = poses.get(i);
             double dx = x - pose.x;
             double dz = z - pose.z;
-            if (dx * dx + dz * dz < reach * reach && touches(shape, pose, x, y, z, radius, height)) {
+            if (dx * dx + dz * dz < reach * reach && touches(shape, pose, x, z, halfX, halfZ, minY, maxY, margin)) {
                 return Math.max(along, distances[i]);
             }
         }
         return -1;
     }
 
-    /**True if the vehicle of the shape at the pose comes within radius, across the ground, of something of the height standing at x, y, z.**/
-    private static boolean touches(VehicleShape shape, Route.Pose pose, double x, double y, double z, double radius, double height) {
+    /**
+     * True if the vehicle of the shape at the pose comes within margin, across the ground, of the box centered on x, z,
+     * halfX and halfZ across, from minY up to maxY.
+     */
+    private static boolean touches(VehicleShape shape, Route.Pose pose, double x, double z, double halfX, double halfZ, double minY, double maxY, double margin) {
         double sin = Math.sin(Math.toRadians(pose.yaw));
         double cos = Math.cos(Math.toRadians(pose.yaw));
         for (ShapeBox box : shape.boxes) {
-            if (y >= pose.y + box.high || y + height <= pose.y + box.low) {
+            if (minY >= pose.y + box.high || maxY <= pose.y + box.low) {
                 continue;
             }
             //Boxes stay square to the world as the vehicle turns, only their centers move.
             double centerX = pose.x + box.x * cos + box.z * sin;
             double centerZ = pose.z - box.x * sin + box.z * cos;
-            double outX = Math.max(0, Math.abs(x - centerX) - box.radius);
-            double outZ = Math.max(0, Math.abs(z - centerZ) - box.radius);
-            if (outX * outX + outZ * outZ < radius * radius) {
+            double outX = Math.max(0, Math.abs(x - centerX) - box.radius - halfX);
+            double outZ = Math.max(0, Math.abs(z - centerZ) - box.radius - halfZ);
+            if (outX * outX + outZ * outZ < margin * margin) {
                 return true;
             }
         }

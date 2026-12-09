@@ -40,6 +40,13 @@ final class FakeSummonWorld implements ISummonWorld {
     final Set<UUID> inOtherWorld = new HashSet<>();
     /**Furthest a vehicle may be called from, in blocks, or 0 for no limit.**/
     double maxCallDistance;
+    /**
+     * Other things in the world a driven vehicle should give way to, like animals, as {minX, minY, minZ, maxX, maxY,
+     * maxZ}: move one by changing its numbers.  Players other than the caller count too.
+     */
+    final List<double[]> things = new ArrayList<>();
+    /**How many times the job has asked what's in its way.**/
+    int obstacleQueries;
     /**What's spawned this tick, which only moves from next tick, as an entity spawned during the world tick does.**/
     private final List<FakeSummonVehicle> justSpawned = new ArrayList<>();
 
@@ -129,6 +136,23 @@ final class FakeSummonWorld implements ISummonWorld {
             }
         }
         return positions;
+    }
+
+    @Override
+    public void getObstaclesWithin(Point3D min, Point3D max, UUID callerID, ISummonVehicle driven, List<double[]> obstacles) {
+        ++obstacleQueries;
+        obstacles.clear();
+        for (double[] thing : things) {
+            if (thing[0] < max.x && thing[3] > min.x && thing[1] < max.y && thing[4] > min.y && thing[2] < max.z && thing[5] > min.z) {
+                obstacles.add(thing.clone());
+            }
+        }
+        for (FakeSummonPlayer player : players.values()) {
+            Point3D position = player.position;
+            if (!player.id.equals(callerID) && position.x + 0.3 > min.x && position.x - 0.3 < max.x && position.y + 1.8 > min.y && position.y < max.y && position.z + 0.3 > min.z && position.z - 0.3 < max.z) {
+                obstacles.add(new double[] { position.x - 0.3, position.y, position.z - 0.3, position.x + 0.3, position.y + 1.8, position.z + 0.3 });
+            }
+        }
     }
 
     @Override

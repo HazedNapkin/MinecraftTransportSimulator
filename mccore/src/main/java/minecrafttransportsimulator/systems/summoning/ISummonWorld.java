@@ -20,6 +20,13 @@ interface ISummonWorld {
     /**Where every player touching the box between the corners is, by their feet.**/
     List<Point3D> getPlayersWithin(Point3D min, Point3D max);
 
+    /**
+     * Fills the list with the box, as {minX, minY, minZ, maxX, maxY, maxZ}, of every living thing but the player with
+     * the ID, and every vehicle but the one given and what it's towing, touching the box between the corners: what that
+     * vehicle should give way to driving through there.
+     */
+    void getObstaclesWithin(Point3D min, Point3D max, UUID callerID, ISummonVehicle driven, List<double[]> obstacles);
+
     /**The loaded vehicle phones know by this ID, or null if it isn't loaded.**/
     ISummonVehicle getLoadedVehicle(UUID phoneID);
 

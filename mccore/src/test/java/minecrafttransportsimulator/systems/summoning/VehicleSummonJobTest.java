@@ -378,6 +378,144 @@ public class VehicleSummonJobTest {
         call.checkSafe();
     }
 
+    //-----OTHER THINGS IN THE WAY-----
+
+    /**
+     * Runs a call until the vehicle's driving in, then puts something the size of a cow, 0.9 across and 1.4 high, the
+     * distance ahead along its route, offset to its left by the offset.  Returns its box, which the test can move.
+     */
+    private static double[] putInTheWay(Call call, double ahead, double offset) {
+        call.runTo(Phase.DRIVE);
+        for (int i = 0; i < 10; ++i) {
+            call.tick();
+        }
+        Route route = call.job.getRoute();
+        Point3D position = call.vehicle().getPosition();
+        int nearest = 0;
+        for (int i = 0; i < route.poses.size(); ++i) {
+            Route.Pose pose = route.poses.get(i);
+            if (Math.hypot(pose.x - position.x, pose.z - position.z) < Math.hypot(route.poses.get(nearest).x - position.x, route.poses.get(nearest).z - position.z)) {
+                nearest = i;
+            }
+        }
+        int index = nearest + (int) Math.round(ahead / 0.5);
+        assertTrue("route long enough to put something in", index < route.poses.size() - 10);
+        Route.Pose pose = route.poses.get(index);
+        double x = pose.x + Math.cos(Math.toRadians(pose.yaw)) * offset;
+        double z = pose.z - Math.sin(Math.toRadians(pose.yaw)) * offset;
+        double[] thing = { x - 0.45, pose.y, z - 0.45, x + 0.45, pose.y + 1.4, z + 0.45 };
+        call.world.things.add(thing);
+        return thing;
+    }
+
+    /**Moves the thing's box across the ground by the offset.**/
+    private static void move(double[] thing, double dx, double dz) {
+        thing[0] += dx;
+        thing[3] += dx;
+        thing[2] += dz;
+        thing[5] += dz;
+    }
+
+    /**True if any part of the vehicle overlaps the thing's box.**/
+    private static boolean touches(Call call, double[] thing) {
+        FakeSummonVehicle vehicle = call.vehicle();
+        if (vehicle == null) {
+            //Mid-teleport.
+            return false;
+        }
+        Route here = new Route(java.util.Collections.singletonList(new Route.Pose(vehicle.getPosition().x, (int) Math.floor(thing[1]), vehicle.getPosition().z, vehicle.getYaw(), 0)), false, null);
+        return GiveWay.findBlocked(here, new double[] { 0 }, vehicle.type.shape, 0, 0, thing[0], thing[1], thing[2], thing[3], thing[4], thing[5], 1e-3) >= 0;
+    }
+
+    @Test
+    public void somethingCrossingTheRoadIsWaitedFor() {
+        Call call = openGround(FAR);
+        int queriesBefore = call.world.obstacleQueries;
+        //It wanders across from 2 blocks to the left to 3 to the right, at a walk.
+        double[] thing = putInTheWay(call, STEP_IN_AHEAD, 2);
+        Route.Pose pose = call.job.getRoute().poses.get(0);
+        double rightX = -Math.cos(Math.toRadians(pose.yaw)) * 0.05;
+        double rightZ = Math.sin(Math.toRadians(pose.yaw)) * 0.05;
+        int messages = call.player.messages.size();
+        boolean[] touched = { false };
+        double[] slowest = { Double.MAX_VALUE };
+        int[] ticks = { 0 };
+        call.runUntil(() -> {
+            if (ticks[0]++ < 100) {
+                move(thing, rightX, rightZ);
+            }
+            touched[0] |= touches(call, thing);
+            if (ticks[0] > 10 && ticks[0] < 60) {
+                slowest[0] = Math.min(slowest[0], call.vehicle().getSpeed());
+            }
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertFalse("ran into it", touched[0]);
+        assertTrue("didn't stop for it, slowest " + slowest[0], slowest[0] < 0.1);
+        assertEquals("told them anything but arriving", messages + 1, call.player.messages.size());
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        assertEquals("teleports", 1, call.world.teleports);
+        //It asks the world what's in its way only every few ticks.
+        assertTrue("asked " + (call.world.obstacleQueries - queriesBefore) + " times in " + call.world.time + " ticks", call.world.obstacleQueries - queriesBefore <= call.world.time / VehicleSummonJob.OBSTACLE_CHECK_INTERVAL + 1);
+        call.checkSafe();
+    }
+
+    @Test
+    public void somethingStayingInTheRoadIsTreatedAsStuck() {
+        //It waits, plans again, which can't know about it, and unless that goes round it, waits again, then is brought
+        //to the player.
+        Call call = openGround(FAR);
+        double[] thing = putInTheWay(call, STEP_IN_AHEAD, 0);
+        boolean[] touched = { false };
+        call.runUntil(() -> {
+            touched[0] |= touches(call, thing);
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertFalse("ran into it", touched[0]);
+        assertTrue("replanned", call.phasesSeen.contains(Phase.REPLAN));
+        String last = call.player.lastMessage().key;
+        assertTrue(last, last.equals(LanguageSystem.INTERACT_PHONE_STUCKTELEPORT.key) || last.equals(LanguageSystem.INTERACT_PHONE_ARRIVED.key));
+        assertEquals("teleports", last.equals(LanguageSystem.INTERACT_PHONE_ARRIVED.key) ? 1 : 2, call.world.teleports);
+        call.checkSafe();
+    }
+
+    @Test
+    public void nearbyVehicleWithSomethingStayingInTheRoadStaysPut() {
+        Call call = openGround(NEAR + 10);
+        double[] thing = putInTheWay(call, 8, 0);
+        boolean[] touched = { false };
+        call.runUntil(() -> {
+            touched[0] |= touches(call, thing);
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertFalse("ran into it", touched[0]);
+        assertEquals("teleports", 0, call.world.teleports);
+        String last = call.player.lastMessage().key;
+        assertTrue(last, last.equals(LanguageSystem.INTERACT_PHONE_STUCK.key) || last.equals(LanguageSystem.INTERACT_PHONE_ARRIVED.key));
+        call.checkSafe();
+    }
+
+    @Test
+    public void anotherPlayerInTheRoadIsWaitedFor() {
+        Call call = openGround(FAR);
+        double[] spot = putInTheWay(call, STEP_IN_AHEAD, 0);
+        call.world.things.clear();
+        FakeSummonPlayer other = call.world.addPlayer((spot[0] + spot[3]) / 2, spot[1], (spot[2] + spot[5]) / 2);
+        for (int i = 0; i < 20 * 5; ++i) {
+            call.tick();
+            assertFalse("finished while they were in the way", call.done);
+        }
+        assertEquals("stopped", 0, call.vehicle().getSpeed(), 0.05);
+        other.position.set(other.position.x + 10, other.position.y, other.position.z);
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        call.checkSafe();
+    }
+
     //-----FOLLOWING THE CALLER-----
 
     /**Runs a call until the vehicle's been driving in a few ticks.**/

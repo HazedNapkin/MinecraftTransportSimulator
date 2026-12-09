@@ -8,10 +8,12 @@ import minecrafttransportsimulator.baseclasses.BoundingBox;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.mcinterface.AWrapperWorld;
+import minecrafttransportsimulator.mcinterface.IWrapperEntity;
 import minecrafttransportsimulator.mcinterface.IWrapperPlayer;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
+import minecrafttransportsimulator.systems.navigation.WrapperDrivenVehicle;
 
 /**
  * A real world, as a {@link VehicleSummonJob} sees it.  Server only.
@@ -46,6 +48,41 @@ final class WrapperSummonWorld implements ISummonWorld {
             positions.add(player.getPosition());
         }
         return positions;
+    }
+
+    @Override
+    public void getObstaclesWithin(Point3D min, Point3D max, UUID callerID, ISummonVehicle driven, List<double[]> obstacles) {
+        obstacles.clear();
+        BoundingBox box = new BoundingBox(min, max);
+        for (IWrapperEntity entity : world.getEntitiesWithin(box)) {
+            if (entity.isValid() && !callerID.equals(entity.getID())) {
+                obstacles.add(getCorners(entity.getBounds()));
+            }
+        }
+        //MTS vehicles aren't the world's own entities, so look through them as MTS does.
+        EntityVehicleF_Physics drivenVehicle = driven instanceof WrapperDrivenVehicle ? ((WrapperDrivenVehicle) driven).vehicle : null;
+        for (EntityVehicleF_Physics vehicle : world.getEntitiesOfType(EntityVehicleF_Physics.class)) {
+            if (vehicle.isValid && vehicle != drivenVehicle && !isTowedBy(vehicle, drivenVehicle) && vehicle.encompassingBox.intersects(box)) {
+                obstacles.add(getCorners(vehicle.encompassingBox));
+            }
+        }
+    }
+
+    /**The box's corners, as {minX, minY, minZ, maxX, maxY, maxZ}.**/
+    private static double[] getCorners(BoundingBox box) {
+        Point3D center = box.globalCenter;
+        return new double[] { center.x - box.widthRadius, center.y - box.heightRadius, center.z - box.depthRadius, center.x + box.widthRadius, center.y + box.heightRadius, center.z + box.depthRadius };
+    }
+
+    /**True if the vehicle is being towed by the other, directly or along a chain of trailers.**/
+    private static boolean isTowedBy(EntityVehicleF_Physics vehicle, EntityVehicleF_Physics other) {
+        for (int i = 0; vehicle.towedByConnection != null && i < 16; ++i) {
+            if (vehicle.towedByConnection.towingVehicle == other) {
+                return true;
+            }
+            vehicle = vehicle.towedByConnection.towingVehicle;
+        }
+        return false;
     }
 
     @Override

@@ -105,6 +105,20 @@ final class VehicleSummonJob {
     private static final double PLAYER_RADIUS = 0.3;
     private static final double PLAYER_HEIGHT = 1.8;
     /**
+     * How often the drive asks the world what's on the road ahead besides the caller, like other players, animals and
+     * vehicles, in ticks: a world lookup each time, so not every tick.  In between it goes by what it last found, which
+     * at most moves a block or so meanwhile, well inside the lookahead's margin.
+     */
+    static final int OBSTACLE_CHECK_INTERVAL = 5;
+    /**How near anything other than the caller the vehicle may come across the ground, in blocks, before it gives way.**/
+    private static final double OBSTACLE_MARGIN = 0.25;
+    /**
+     * Longest it waits for anything other than the caller to get out of its way on one route, in ticks, before it counts
+     * as stuck: a parked vehicle or a mob that won't move isn't going to, and planning again or bringing it straight to
+     * the player is better than waiting as long as for the caller.
+     */
+    private static final int MAX_OBSTACLE_WAIT = 20 * 10;
+    /**
      * How often the drive checks whether the caller has walked off from where it's headed, in ticks, and how far they
      * must have gone for it to plan again to where they are now, in blocks, or its arrival gap if that's more.
      */
@@ -249,8 +263,11 @@ final class VehicleSummonJob {
     /**The speeds planned along the route, and what steers the vehicle along it.**/
     private SpeedProfile profile;
     private PathTracker tracker;
-    /**Has the vehicle wait for the caller if they're in its way, made afresh for each route.**/
+    /**Has the vehicle wait for the caller if they're in its way, and for anything else, made afresh for each route.**/
     private GiveWay giveWay;
+    private GiveWay giveWayToOthers;
+    /**What else was on the road ahead when the drive last looked, as {minX, minY, minZ, maxX, maxY, maxZ}.**/
+    private final List<double[]> obstacles = new ArrayList<>();
     /**What the driver does with the controls each tick, made afresh for each route: see {@link DriveControls}.**/
     private DriveControls driver;
     /**How the drive's going, kept if summon debugging is on, else null.**/
@@ -992,6 +1009,10 @@ final class VehicleSummonJob {
         tracker.setRudder(rudder);
         lastRudder = rudder;
         giveWay = new GiveWay(new GiveWay.Settings());
+        GiveWay.Settings others = new GiveWay.Settings();
+        others.maxWaitTicks = MAX_OBSTACLE_WAIT;
+        giveWayToOthers = new GiveWay(others);
+        obstacles.clear();
     }
 
     /**
@@ -1024,16 +1045,27 @@ final class VehicleSummonJob {
         //Get into gear for the way it's going, then steer and keep to the planned speed: see DriveControls.
         boolean shifting = !command.pivot && vehicle.shiftFor(command.reverse, speed);
         GiveWay.State way = giveWayToPlayer(player, command, speed);
-        lastWaiting = way == GiveWay.State.WAITING;
+        GiveWay.State otherWay = giveWayToOthers(player, command, speed);
+        lastWaiting = way == GiveWay.State.WAITING || otherWay == GiveWay.State.WAITING;
         if (way == GiveWay.State.GAVE_UP) {
             reportDrive(player, "player in the way", command, speed);
             park();
             message(player, LanguageSystem.INTERACT_PHONE_BLOCKED);
             return true;
         }
-        if (way == GiveWay.State.WAITING) {
-            //Stop short of them, or where it next changes direction if that's sooner, and hold there.
-            double stopDistance = Math.min(giveWay.getStopDistance(command.along), Math.max(0, command.legRemaining));
+        if (otherWay == GiveWay.State.GAVE_UP) {
+            //Something that isn't moving out of its way: deal with it as with anything else it's stuck behind.
+            return onStuck(player);
+        }
+        if (lastWaiting) {
+            //Stop short of what's in the way, or where it next changes direction if that's sooner, and hold there.
+            double stopDistance = Math.max(0, command.legRemaining);
+            if (way == GiveWay.State.WAITING) {
+                stopDistance = Math.min(stopDistance, giveWay.getStopDistance(command.along));
+            }
+            if (otherWay == GiveWay.State.WAITING) {
+                stopDistance = Math.min(stopDistance, giveWayToOthers.getStopDistance(command.along));
+            }
             applyControls(driver.stopWithin(command, speed, vehicle.isGoingInReverse(), stopDistance));
             //Waiting for them isn't being stuck, and the time it takes isn't the drive's.
             directionChangeTick = phaseTicks;
@@ -1192,6 +1224,56 @@ final class VehicleSummonJob {
             blockedAt = GiveWay.findBlocked(route, profile.distances, shape, command.along, lookahead, playerPosition.x, playerPosition.y, playerPosition.z, PLAYER_RADIUS, PLAYER_HEIGHT);
         }
         return giveWay.update(blockedAt, command.along, lookahead);
+    }
+
+    /**
+     * Looks along the route ahead, as {@link #giveWayToPlayer} does, for anything else in the way: other players,
+     * animals and vehicles.  It asks the world what's there only every {@link #OBSTACLE_CHECK_INTERVAL} ticks, in a box
+     * round the route ahead as far as it'd look by the next time, and checks what it found every tick.
+     */
+    private GiveWay.State giveWayToOthers(ISummonPlayer player, PathTracker.Command command, double speed) {
+        double blockedAt = -1;
+        double lookahead = 0;
+        if (!command.pivot) {
+            lookahead = giveWayToOthers.getLookahead(driver.getStoppingDistance(speed));
+            if (phaseTicks % OBSTACLE_CHECK_INTERVAL == 0) {
+                findObstacles(player, command.along, lookahead + speed * OBSTACLE_CHECK_INTERVAL * DriveControls.TICK);
+            }
+            for (double[] box : obstacles) {
+                double at = GiveWay.findBlocked(route, profile.distances, shape, command.along, lookahead, box[0], box[1], box[2], box[3], box[4], box[5], OBSTACLE_MARGIN);
+                if (at >= 0 && (blockedAt < 0 || at < blockedAt)) {
+                    blockedAt = at;
+                }
+            }
+        }
+        return giveWayToOthers.update(blockedAt, command.along, lookahead);
+    }
+
+    /**Asks the world what's in a box round the vehicle's route from along to the distance further on, besides the caller.**/
+    private void findObstacles(ISummonPlayer player, double along, double distance) {
+        int i = Arrays.binarySearch(profile.distances, along);
+        i = i >= 0 ? i : Math.max(0, -i - 2);
+        double minX = Double.MAX_VALUE;
+        double minZ = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE;
+        double maxZ = -Double.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        for (; i < route.poses.size() && profile.distances[i] <= along + distance; ++i) {
+            Route.Pose pose = route.poses.get(i);
+            minX = Math.min(minX, pose.x);
+            minZ = Math.min(minZ, pose.z);
+            maxX = Math.max(maxX, pose.x);
+            maxZ = Math.max(maxZ, pose.z);
+            minY = Math.min(minY, pose.y);
+            maxY = Math.max(maxY, pose.y);
+        }
+        if (minY > maxY) {
+            obstacles.clear();
+            return;
+        }
+        double reach = shape.radius() + OBSTACLE_MARGIN;
+        world.getObstaclesWithin(new Point3D(minX - reach, minY, minZ - reach), new Point3D(maxX + reach, maxY + shape.top - shape.bottom, maxZ + reach), player.getID(), vehicle, obstacles);
     }
 
     /**

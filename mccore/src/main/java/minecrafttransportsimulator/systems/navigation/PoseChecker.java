@@ -1,10 +1,7 @@
 package minecrafttransportsimulator.systems.navigation;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-
+import minecrafttransportsimulator.baseclasses.LongIntMap;
+import minecrafttransportsimulator.baseclasses.LongPairIntMap;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.VehicleShape.Columns;
@@ -29,17 +26,19 @@ public final class PoseChecker {
     private static final double[] LANDING_YAW_ORDER = { 0, 90, -90, 180, 45, -45, 135, -135 };
     /**How far apart the yaws an aircraft turns through on its way down are checked, in degrees.**/
     private static final double LANDING_TURN_STEP = 15;
+    /**What {@link #drivableColumns} gives for a column and range not yet checked.**/
+    private static final int UNKNOWN = -1;
 
     public final TerrainMap terrain;
     public final VehicleShape shape;
-    /**Block columns no part of the vehicle may be in, keyed by {@link VehicleShape#columnKey(int, int)}.**/
-    private final Set<Long> keptClear = new HashSet<>();
+    /**Block columns no part of the vehicle may be in, keyed by {@link VehicleShape#columnKey(int, int)}, each with 1.**/
+    private final LongIntMap keptClear = new LongIntMap();
     /**
-     * Whether a column can be driven through at a height, by {@link TerrainMap#blockKey} and then the height range
-     * needed clear in eighths, as {@link TerrainMap#isClear} rounds it.  Driving checks the same columns over and
-     * over, and this answers each in one lookup rather than the several the check takes.
+     * Whether a column can be driven through at a height, as 1 or 0, by {@link TerrainMap#blockKey} and the height
+     * range needed clear in eighths, as {@link TerrainMap#isClear} rounds it.  Driving checks the same columns over and
+     * over, and this answers each in one lookup rather than the several the check takes, without allocating.
      */
-    private final Map<Long, Map<Integer, Boolean>> drivableColumns = new HashMap<>();
+    private final LongPairIntMap drivableColumns = new LongPairIntMap();
     /**
      * The columns the vehicle covers and those under its wheels at the pose being checked, filled again for each pose
      * so checking one allocates nothing.  No check calls another while it's using these.
@@ -60,7 +59,7 @@ public final class PoseChecker {
     public void keepClear(Point3D position, double radius) {
         for (int x = (int) Math.floor(position.x - radius); x <= (int) Math.floor(position.x + radius); ++x) {
             for (int z = (int) Math.floor(position.z - radius); z <= (int) Math.floor(position.z + radius); ++z) {
-                keptClear.add(VehicleShape.columnKey(x, z));
+                keptClear.put(VehicleShape.columnKey(x, z), 1);
             }
         }
         drivableColumns.clear();
@@ -197,17 +196,17 @@ public final class PoseChecker {
     private boolean canDriveThrough(int x, int z, double columnLow, double high, int y) {
         double low = Math.max(columnLow, TerrainMap.STEP_CLEARANCE);
         int rangeKey = ((int) Math.floor(low * 8) << 16) | ((int) Math.ceil(high * 8) & 0xFFFF);
-        Map<Integer, Boolean> ranges = drivableColumns.computeIfAbsent(TerrainMap.blockKey(x, y, z), k -> new HashMap<>());
-        Boolean drivable = ranges.get(rangeKey);
-        if (drivable == null) {
-            drivable = !isBlocked(x, z, y) && (terrain.isClear(x, y, z, low, high) || (terrain.isSolid(x, y, z) && terrain.isClear(x, y + 1, z, low, high)));
-            ranges.put(rangeKey, drivable);
+        long key = TerrainMap.blockKey(x, y, z);
+        int drivable = drivableColumns.get(key, rangeKey, UNKNOWN);
+        if (drivable == UNKNOWN) {
+            drivable = !isBlocked(x, z, y) && (terrain.isClear(x, y, z, low, high) || (terrain.isSolid(x, y, z) && terrain.isClear(x, y + 1, z, low, high))) ? 1 : 0;
+            drivableColumns.put(key, rangeKey, drivable);
         }
-        return drivable;
+        return drivable == 1;
     }
 
     /**True if the vehicle can't be in the column at x,z at all at height y: it's kept clear, unloaded, or liquid.**/
     private boolean isBlocked(int x, int z, int y) {
-        return keptClear.contains(VehicleShape.columnKey(x, z)) || !terrain.isLoaded(x, z) || terrain.isLiquid(x, y, z);
+        return keptClear.containsKey(VehicleShape.columnKey(x, z)) || !terrain.isLoaded(x, z) || terrain.isLiquid(x, y, z);
     }
 }

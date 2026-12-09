@@ -29,6 +29,7 @@ import minecrafttransportsimulator.mcinterface.IWrapperNBT;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.systems.CameraSystem;
 import minecrafttransportsimulator.systems.summoning.VehicleSummonManager;
+import minecrafttransportsimulator.rendering.RenderableModelObject;
 
 /**
  * Class that manages entities in a world.
@@ -510,6 +511,7 @@ public abstract class EntityManager {
      *  
      */
     public static void doImports(HotloadFunction hotloadFunction) {
+        RenderableModelObject.clearTextureOverlayCaches();
     	for(EntityManager manager : managers) {
     		if(!manager.getWorld().isClient()) {
     			//Only add server managers for hotloading since we don't remove entities on clients.

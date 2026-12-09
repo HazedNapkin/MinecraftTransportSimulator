@@ -234,6 +234,19 @@ public final class VehicleSummonManager {
         VehicleSummonFlight.apply(vehicle);
     }
 
+    /**
+     * True if the vehicle is loaded in a server world other than this one, or was last saved in one.  Every server
+     * world has been ticked, so is in {@link #summonWorlds}.  Loads no chunks there.
+     */
+    static boolean isInOtherWorld(AWrapperWorld world, UUID phoneID) {
+        for (AWrapperWorld otherWorld : summonWorlds.keySet()) {
+            if (otherWorld != world && (VehiclePhone.getLoadedVehicle(otherWorld, phoneID) != null || VehicleLocationTracker.getLastPosition(otherWorld, phoneID) != null)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**What jobs in the world see of it, made the first time it's asked for.**/
     private static WrapperSummonWorld getSummonWorld(AWrapperWorld world) {
         return summonWorlds.computeIfAbsent(world, WrapperSummonWorld::new);

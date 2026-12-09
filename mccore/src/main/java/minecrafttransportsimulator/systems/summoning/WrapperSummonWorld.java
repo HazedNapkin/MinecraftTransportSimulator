@@ -49,6 +49,11 @@ final class WrapperSummonWorld implements ISummonWorld {
     }
 
     @Override
+    public boolean isInOtherWorld(UUID phoneID) {
+        return VehicleSummonManager.isInOtherWorld(world, phoneID);
+    }
+
+    @Override
     public void forgetPosition(UUID phoneID) {
         VehicleLocationTracker.forget(world, phoneID);
     }

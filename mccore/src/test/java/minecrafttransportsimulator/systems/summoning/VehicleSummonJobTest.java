@@ -438,4 +438,43 @@ public class VehicleSummonJobTest {
         call.finish();
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
     }
+    //-----IN ANOTHER DIMENSION-----
+
+    /**A call to a vehicle that isn't in the player's world, and that the world knows nothing of.**/
+    private static Call goneFromThisWorld() {
+        Call call = openGround(FAR);
+        call.vehicle().valid = false;
+        call.world.forgetPosition(call.vehicleID);
+        return call;
+    }
+
+    @Test
+    public void vehicleNowhereIsNotFound() {
+        Call call = goneFromThisWorld();
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_NOTFOUND);
+    }
+
+    @Test
+    public void vehicleInAnotherDimensionSaysSo() {
+        Call call = goneFromThisWorld();
+        call.world.inOtherWorld.add(call.vehicleID);
+        call.finish();
+        assertEquals("messages", 1, call.player.messages.size());
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_OTHERDIMENSION);
+    }
+
+    @Test
+    public void vehicleLastSeenHereButNowInAnotherDimensionSaysSo() {
+        FakeSummonWorld world = new FakeSummonWorld(FakeTerrain.flat(150));
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        FakeSummonVehicle vehicle = world.addUnloadedVehicle(car(), FAR + 0.5, 0.5, 0);
+        vehicle.valid = false;
+        world.inOtherWorld.add(vehicle.phoneID);
+        Call call = new Call(world, player, vehicle);
+        call.finish();
+        assertEquals(LanguageSystem.INTERACT_PHONE_CALLING.key, player.messages.get(0).key);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_OTHERDIMENSION);
+        assertNull("still looked for here", world.getLastPosition(vehicle.phoneID));
+    }
 }

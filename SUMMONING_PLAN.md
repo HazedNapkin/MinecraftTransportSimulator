@@ -301,6 +301,8 @@ A nearby (`driveOnly`) fly-in aircraft climbs straight up from where it is witho
 
 ### 11.5 Calls across dimensions
 
+**Done (2026-12-10), unverified in game.** When the vehicle isn't loaded in the player's world, `locate()` asks `ISummonWorld.isInOtherWorld`, which looks for it loaded in, or last saved in, every other server world the manager has ticked, without loading anything there. If it's there the player gets `INTERACT_PHONE_OTHERDIMENSION` instead of `INTERACT_PHONE_NOTFOUND`, or instead of `INTERACT_PHONE_NOANSWER` when it was last seen here but has since been placed in another dimension. Tested in `VehicleSummonJobTest`; the real lookup in `VehicleSummonManager.isInOtherWorld` is not.
+
 A vehicle in another dimension is reported as not found. Look the vehicle up in the trackers of the other loaded worlds, and if it is in one, tell the player it is in another dimension (new message) instead of `INTERACT_PHONE_NOTFOUND`.
 
 ### 11.6 Hold a stuck vehicle while it replans

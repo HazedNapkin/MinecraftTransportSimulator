@@ -2,8 +2,10 @@ package minecrafttransportsimulator.systems.summoning;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
@@ -31,6 +33,8 @@ final class FakeSummonWorld implements ISummonWorld {
     final List<String> errors = new ArrayList<>();
     long time;
     int teleports;
+    /**Vehicles in another world, by phone ID.**/
+    final Set<UUID> inOtherWorld = new HashSet<>();
     /**Furthest a vehicle may be called from, in blocks, or 0 for no limit.**/
     double maxCallDistance;
     /**What's spawned this tick, which only moves from next tick, as an entity spawned during the world tick does.**/
@@ -122,6 +126,11 @@ final class FakeSummonWorld implements ISummonWorld {
     @Override
     public Point3D getLastPosition(UUID phoneID) {
         return lastPositions.get(phoneID);
+    }
+
+    @Override
+    public boolean isInOtherWorld(UUID phoneID) {
+        return inOtherWorld.contains(phoneID);
     }
 
     @Override

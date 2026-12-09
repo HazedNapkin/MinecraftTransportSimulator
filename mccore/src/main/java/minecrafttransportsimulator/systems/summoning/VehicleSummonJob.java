@@ -362,7 +362,8 @@ final class VehicleSummonJob {
             if (forcedChunk == null) {
                 Point3D lastPosition = world.getLastPosition(vehicleID);
                 if (lastPosition == null) {
-                    message(player, LanguageSystem.INTERACT_PHONE_NOTFOUND);
+                    //Calls between dimensions aren't supported, but say so if that's where it is.
+                    message(player, world.isInOtherWorld(vehicleID) ? LanguageSystem.INTERACT_PHONE_OTHERDIMENSION : LanguageSystem.INTERACT_PHONE_NOTFOUND);
                     return true;
                 }
                 if (isBeyondCallRange(player, lastPosition)) {
@@ -374,8 +375,8 @@ final class VehicleSummonJob {
                 world.keepChunkLoaded(forcedChunk);
                 message(player, LanguageSystem.INTERACT_PHONE_CALLING);
             } else if (phaseTicks > LOAD_TIMEOUT) {
-                //It's not where it was last seen, so it's been picked up or destroyed.  Stop looking for it there.
-                message(player, LanguageSystem.INTERACT_PHONE_NOANSWER);
+                //It's not where it was last seen, so it's been picked up or destroyed, or placed again in another dimension.  Stop looking for it here.
+                message(player, world.isInOtherWorld(vehicleID) ? LanguageSystem.INTERACT_PHONE_OTHERDIMENSION : LanguageSystem.INTERACT_PHONE_NOANSWER);
                 world.forgetPosition(vehicleID);
                 releaseChunk();
                 return true;

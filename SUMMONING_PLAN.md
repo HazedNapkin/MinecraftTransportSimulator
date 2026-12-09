@@ -289,6 +289,8 @@ Found by reading the code; none was reproduced in game. Do 11.1 to 11.3 first: t
 
 During `DESCEND` nothing checks whether a player has walked under the landing spot. Hold the aircraft above the ground while any player is inside its footprint at the landing spot, and carry on when they move.
 
+**Done (2026-12-10), unverified in game.** While coming down (and while held just above the ground to finish turning), the job asks the world each tick for players in a box round the landing spot, from the ground up to the aircraft (`ISummonWorld.getPlayersWithin`), and checks whether any block column they stand in is under the aircraft there, turned either the way it's facing or the way it'll land, with half a player's width to spare. If so it holds two blocks above their head (or where it is, if higher), and carries on down once they've been out from under it for half a second. The flight's timeout still runs, so someone who stays put gets it put on the ground beside them from afar, or held where it is if it was nearby. Tested in `VehicleSummonJobTest`: stepping under and out again, and staying under.
+
 ### 11.3 Nearby aircraft under a roof
 
 A nearby (`driveOnly`) fly-in aircraft climbs straight up from where it is without checking above it, pushes into any roof until `FLIGHT_TIMEOUT`, and is then teleported by the `FLIGHT_TIMEOUT` spot search, breaking the rule that a nearby vehicle is never teleported. Check the column above its footprint before climbing; if blocked, refuse with a new message. Make the `FLIGHT_TIMEOUT` path respect `driveOnly`.

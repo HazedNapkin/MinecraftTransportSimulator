@@ -1,5 +1,6 @@
 package minecrafttransportsimulator.systems.summoning;
 
+import java.util.List;
 import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
@@ -15,6 +16,9 @@ import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 interface ISummonWorld {
     /**The player with the ID if they're in this world, or null.**/
     ISummonPlayer getPlayer(UUID playerID);
+
+    /**Where every player touching the box between the corners is, by their feet.**/
+    List<Point3D> getPlayersWithin(Point3D min, Point3D max);
 
     /**The loaded vehicle phones know by this ID, or null if it isn't loaded.**/
     ISummonVehicle getLoadedVehicle(UUID phoneID);

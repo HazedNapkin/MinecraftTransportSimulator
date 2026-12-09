@@ -119,6 +119,12 @@ final class VehicleSummonJob {
     private static final double LANDING_TURN_HOLD = 2;
     /**Ticks to keep pressing down after first touching the ground.**/
     private static final int SETTLE_TICKS = 10;
+    /**
+     * How far above a player's head an aircraft waits for them to move out from under where it's landing, in blocks,
+     * and how long they must be out from under it before it carries on down, in ticks.
+     */
+    private static final double PLAYER_HEAD_CLEARANCE = 2;
+    private static final int PLAYER_CLEAR_TICKS = 10;
 
     /**The steps of a call.  Package-private for tests.**/
     enum Phase {
@@ -217,6 +223,9 @@ final class VehicleSummonJob {
     private boolean landingTurnsOnWayDown;
     /**True while the descent is held just above the ground for the aircraft to finish turning.**/
     private boolean descentHeld;
+    /**True while the descent is held above a player who's under where it's landing, and how long they've been out from under it.**/
+    private boolean waitingForPlayer;
+    private int playerClearTicks;
     private double lastDescentHeight = Double.MAX_VALUE;
     /**How long the summon flight has been flying the aircraft in, in ticks, and whether it's run out of time.**/
     private int flightTicks;
@@ -1158,6 +1167,9 @@ final class VehicleSummonJob {
                 break;
             }
             case DESCEND: {
+                if (settleTicks == 0 && waitForPlayerUnder(position)) {
+                    break;
+                }
                 if (descentHeld) {
                     if (isFacingLandingHeading()) {
                         //Finished turning.  Carry on down.
@@ -1190,6 +1202,72 @@ final class VehicleSummonJob {
             }
             default:
                 break;
+        }
+        return false;
+    }
+
+    /**
+     * Holds the descent above anyone under where the aircraft is landing, and returns true while it's held.  Once
+     * they've been out from under it for {@link #PLAYER_CLEAR_TICKS}, it carries on down as it was.  The flight's
+     * timeout still runs meanwhile, so someone who stays put doesn't keep it up there for ever.
+     */
+    private boolean waitForPlayerUnder(Point3D position) {
+        if (isPlayerUnderLanding(position)) {
+            if (!waitingForPlayer) {
+                waitingForPlayer = true;
+                //Hold above their head, or where it is if that's higher.
+                double holdY = Math.max(position.y, landingSpot.y + PLAYER_HEIGHT + PLAYER_HEAD_CLEARANCE - shape.bottom);
+                vehicle.flyTo(new Point3D(landingSpot.x, holdY, landingSpot.z), DESCEND_SPEED);
+            }
+            playerClearTicks = 0;
+            return true;
+        }
+        if (!waitingForPlayer) {
+            return false;
+        }
+        if (++playerClearTicks < PLAYER_CLEAR_TICKS) {
+            return true;
+        }
+        waitingForPlayer = false;
+        //Start the descent's checks afresh, as it's been stopped, not resting on anything.
+        setPhase(Phase.DESCEND);
+        lastDescentHeight = Double.MAX_VALUE;
+        vehicle.flyTo(descentHeld ? getDescentHold() : getDescentTarget(), DESCEND_SPEED);
+        return false;
+    }
+
+    /**
+     * True if any player is under where the aircraft is landing: in a block column it covers there, turned either the
+     * way it's facing or the way it'll land, between the ground and it.
+     */
+    private boolean isPlayerUnderLanding(Point3D position) {
+        double reach = shape.radius() + PLAYER_RADIUS + 1;
+        Point3D min = new Point3D(landingSpot.x - reach, landingSpot.y - 1, landingSpot.z - reach);
+        Point3D max = new Point3D(landingSpot.x + reach, position.y + shape.top, landingSpot.z + reach);
+        List<Point3D> players = world.getPlayersWithin(min, max);
+        if (players.isEmpty()) {
+            return false;
+        }
+        List<VehicleShape.Column> facing = shape.getFootprint(landingSpot.x, landingSpot.z, vehicle.getYaw(), PLAYER_RADIUS);
+        List<VehicleShape.Column> landing = shape.getFootprint(landingSpot.x, landingSpot.z, landingYaw, PLAYER_RADIUS);
+        for (Point3D player : players) {
+            //Every block column the player stands in.
+            for (int corner = 0; corner < 4; ++corner) {
+                int x = (int) Math.floor(player.x + ((corner & 1) == 0 ? -PLAYER_RADIUS : PLAYER_RADIUS));
+                int z = (int) Math.floor(player.z + ((corner & 2) == 0 ? -PLAYER_RADIUS : PLAYER_RADIUS));
+                if (covers(facing, x, z) || covers(landing, x, z)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean covers(List<VehicleShape.Column> footprint, int x, int z) {
+        for (VehicleShape.Column column : footprint) {
+            if (column.x == x && column.z == z) {
+                return true;
+            }
         }
         return false;
     }

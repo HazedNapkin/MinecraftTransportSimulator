@@ -1,7 +1,10 @@
 package minecrafttransportsimulator.systems.summoning;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
+import minecrafttransportsimulator.baseclasses.BoundingBox;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.blocks.components.ABlockBase.Axis;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
@@ -34,6 +37,15 @@ final class WrapperSummonWorld implements ISummonWorld {
             lastPlayer = new WrapperSummonPlayer((IWrapperPlayer) entity);
         }
         return lastPlayer;
+    }
+
+    @Override
+    public List<Point3D> getPlayersWithin(Point3D min, Point3D max) {
+        List<Point3D> positions = new ArrayList<>();
+        for (IWrapperPlayer player : world.getPlayersWithin(new BoundingBox(min, max))) {
+            positions.add(player.getPosition());
+        }
+        return positions;
     }
 
     @Override

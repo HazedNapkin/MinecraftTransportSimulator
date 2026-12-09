@@ -525,6 +525,53 @@ public class VehicleSummonJobTest {
         assertEquals("vehicles", 1, call.world.count(call.vehicleID));
     }
 
+    /**Runs a flight until it starts coming down, then moves the player under it.  Returns where they were.**/
+    private static Point3D stepUnderLandingAircraft(Call call) {
+        call.runTo(Phase.DESCEND);
+        Point3D from = call.player.position.copy();
+        Point3D position = call.vehicle().getPosition();
+        call.player.position.set(position.x + 0.4, 0, position.z - 0.3);
+        return from;
+    }
+
+    @Test
+    public void aircraftWaitsAbovePlayerUnderWhereItsLanding() {
+        Call call = aircraft(FAR, false);
+        Point3D from = stepUnderLandingAircraft(call);
+        double lowest = Double.MAX_VALUE;
+        for (int i = 0; i < 20 * 15; ++i) {
+            call.tick();
+            assertFalse("finished while they were under it", call.done);
+            lowest = Math.min(lowest, call.vehicle().getHeight());
+        }
+        assertTrue("came down to " + lowest + " over them", lowest > 1.8 + 1);
+        assertEquals("waiting", Phase.DESCEND, call.job.getPhase());
+        //They step out from under it.  It carries on down.
+        call.player.position.set(from.x, from.y, from.z);
+        call.finish();
+        assertEquals("teleports", 1, call.world.teleports);
+        checkLanded(call);
+    }
+
+    @Test
+    public void aircraftNeverLandsOnPlayerWhoStaysUnderIt() {
+        Call call = aircraft(FAR, false);
+        stepUnderLandingAircraft(call);
+        double[] lowest = { Double.MAX_VALUE };
+        call.runUntil(() -> {
+            if (call.job.getPhase() == Phase.DESCEND) {
+                lowest[0] = Math.min(lowest[0], call.vehicle().getHeight());
+            }
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertTrue("came down to " + lowest[0] + " over them", lowest[0] > 1.8 + 1);
+        //Its flight ran out of time, so it's put on the ground by them instead.
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_BROUGHT);
+        assertTrue("on the player", nearestToPlayer(call) > PLAYER_RADIUS);
+        call.checkSafe();
+    }
+
     private static final Phase[] FLIGHT_PHASES = { Phase.TELEPORT_SPAWN, Phase.CLIMB, Phase.FLY_TO_PLAYER, Phase.FIND_LANDING, Phase.FLY_TO_LANDING, Phase.DESCEND };
 
     /**Sets up a flight and runs it to the phase, ready to be cut off there: nearby if it's climbing, else from afar.**/

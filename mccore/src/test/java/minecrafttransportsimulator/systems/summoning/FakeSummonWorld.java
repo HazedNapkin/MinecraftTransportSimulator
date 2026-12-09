@@ -110,6 +110,18 @@ final class FakeSummonWorld implements ISummonWorld {
     }
 
     @Override
+    public List<Point3D> getPlayersWithin(Point3D min, Point3D max) {
+        List<Point3D> positions = new ArrayList<>();
+        for (FakeSummonPlayer player : players.values()) {
+            Point3D position = player.position;
+            if (position.x >= min.x && position.x <= max.x && position.y >= min.y && position.y <= max.y && position.z >= min.z && position.z <= max.z) {
+                positions.add(position);
+            }
+        }
+        return positions;
+    }
+
+    @Override
     public ISummonVehicle getLoadedVehicle(UUID phoneID) {
         if (unloaded.containsKey(phoneID)) {
             return null;

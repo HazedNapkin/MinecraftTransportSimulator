@@ -12,8 +12,6 @@ import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
 import minecrafttransportsimulator.systems.navigation.DriveMemory;
-import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
-import minecrafttransportsimulator.systems.navigation.FlightCorridor;
 import minecrafttransportsimulator.systems.navigation.GiveWay;
 import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
@@ -118,8 +116,8 @@ final class VehicleSummonJob {
      * Half the width of a player and their height, in blocks, for looking out for the caller in the vehicle's way.
      * Routes keep this far off the player, so it's only them walking into its way that stops it: see {@link GiveWay}.
      */
-    private static final double PLAYER_RADIUS = 0.3;
-    private static final double PLAYER_HEIGHT = 1.8;
+    static final double PLAYER_RADIUS = 0.3;
+    static final double PLAYER_HEIGHT = 1.8;
     /**
      * How often the drive asks the world what's on the road ahead besides the caller, like other players, animals and
      * vehicles, in ticks: a world lookup each time, so not every tick.  In between it goes by what it last found, which
@@ -178,56 +176,6 @@ final class VehicleSummonJob {
     private static final double FOLLOW_MIN_JOIN = 1;
     /**How far from the player a vehicle pulls up unless its summonArrivalGap says otherwise, in blocks.**/
     private static final double DEFAULT_ARRIVAL_GAP = new ArrivalPlanner.Settings().gap;
-    private static final int LANDING_RADIUS = 20;
-    /**
-     * Longest an aircraft may spend flying in before it's put on the ground in front of the player instead, in ticks.
-     * A normal flight takes 10 to 20 seconds, or around 40 when descending past tall buildings.
-     */
-    private static final int FLIGHT_TIMEOUT = 20 * 90;
-    private static final double CRUISE_CLEARANCE = 10;
-    /**
-     * How much wider each side than the aircraft the way it flies is checked for things in the way, in blocks, for it
-     * straying off the straight line and the player moving a little while it comes.
-     */
-    private static final double CORRIDOR_MARGIN = 2;
-    /**
-     * Furthest apart the columns checked along the way it flies may be, in blocks.  They're never further apart than the
-     * aircraft is wide, and at most this, so nothing two blocks across can stand unseen between them.
-     */
-    private static final int MAX_CORRIDOR_STRIDE = 2;
-    /**
-     * How many of the block columns round the player, theirs included, must have something overhead for them to be
-     * under a roof, which a fly-in can't reach: more than one, so a lone block overhead doesn't count.
-     */
-    private static final int INDOORS_MIN_COVERED = 2;
-    /**How far down from cruise height to look for the ground to land on, in blocks.**/
-    private static final int LANDING_SEARCH_DEPTH = 128;
-    private static final double FLY_SPEED = 1.0;
-    private static final double DESCEND_SPEED = 0.2;
-    /**How far below the ground the descent aims, so it reaches the ground at a steady rate.**/
-    private static final double LANDING_OVERSHOOT = 1.0;
-    /**
-     * How high above the ground the origin waits while an aircraft finishes turning to its landing heading,
-     * in blocks, so it never touches down crooked.
-     */
-    private static final double LANDING_TURN_HOLD = 2;
-    /**
-     * How often a flight checks it's getting closer to where it's headed, in ticks, how much closer it must have got
-     * since the last check, in blocks, and how near it may be without counting, as it eases in or turns there.
-     */
-    private static final int FLIGHT_PROGRESS_INTERVAL = 60;
-    private static final double FLIGHT_MIN_PROGRESS = 1;
-    private static final double FLIGHT_NEAR_TARGET = 1.5;
-    /**How much higher a flight that's stopped getting anywhere climbs to try again, in blocks: the cruise clearance again.**/
-    private static final double FLIGHT_RETRY_CLIMB = CRUISE_CLEARANCE;
-    /**Ticks to keep pressing down after first touching the ground.**/
-    private static final int SETTLE_TICKS = 10;
-    /**
-     * How far above a player's head an aircraft waits for them to move out from under where it's landing, in blocks,
-     * and how long they must be out from under it before it carries on down, in ticks.
-     */
-    private static final double PLAYER_HEAD_CLEARANCE = 2;
-    private static final int PLAYER_CLEAR_TICKS = 10;
     /**
      * Longest to wait for a vehicle and the trailer teleported with it to hitch together again, in ticks.  MTS tries
      * once a second from a second after they're spawned and gives up after 5, so this is a second past that.
@@ -255,7 +203,7 @@ final class VehicleSummonJob {
     }
 
     /**What a spot search near the player is for, which says what to do with what it finds.**/
-    private enum SpotPurpose {
+    enum SpotPurpose {
         /**Where a ground vehicle is teleported when it can't drive in.**/
         FALLBACK,
         /**Where an aircraft that can't fly in is teleported.**/
@@ -272,23 +220,23 @@ final class VehicleSummonJob {
     final String name;
     /**The server tick this call started on, so the manager can refund its cooldown if it's refused straight away.**/
     long callTick;
-    private Phase phase = Phase.LOCATE;
-    private int phaseTicks;
+    Phase phase = Phase.LOCATE;
+    int phaseTicks;
     /**How long this tick's searches may take, in nanoseconds, as shared out by {@link VehicleSummonManager}.**/
-    private long tickTime;
+    long tickTime;
     private boolean cancelled;
     /**True if the call was refused during locate before planning or moving anything.**/
     private boolean refused;
 
-    private ISummonVehicle vehicle;
+    ISummonVehicle vehicle;
     /**What kind of vehicle it is, for what drives remember of it, once it's been found.**/
     private String kind;
-    private VehicleShape shape;
+    VehicleShape shape;
     /**What it drives on, once it's been found: land, water or both.  Aircraft are put on land.**/
     private Medium medium = Medium.LAND;
     private Point3D forcedChunk;
     /**True when the vehicle was already loaded and in driving range, so it must never be teleported.**/
-    private boolean driveOnly;
+    boolean driveOnly;
 
     //Teleporting is remove now, spawn next tick, so the old entity is fully gone first.
     private ISummonVehicle.Saved teleportData;
@@ -310,7 +258,7 @@ final class VehicleSummonJob {
     //Ground planning.
     /**Where the player was, and the way they were looking, when planning started.  Spots are ranked from in front of them.**/
     private Point3D planCenter;
-    private double frontAngle;
+    double frontAngle;
     /**Finds where to put a vehicle by the player that doesn't drive in, and what for, and round where.**/
     private ArrivalSearch placementSearch;
     private SpotPurpose spotPurpose;
@@ -372,37 +320,8 @@ final class VehicleSummonJob {
     private long lastFollowTime;
 
     //Flying.
-    /**Works out the height to fly at to clear everything on the way, a slice at a time, and where it's to be placed if it's placed.**/
-    private FlightCorridor corridor;
-    private Point3D flightSpawn;
-    private double cruiseY;
-    /**Where the flight's headed now, and how far off it was when the progress check last started counting, and for how long.**/
-    private Point3D flightTarget;
-    private double flightProgressDistance;
-    private int flightProgressTicks;
-    /**True once the flight has climbed to try again after getting nowhere.**/
-    private boolean flightRetried;
-    private final List<Point3D> landingCandidates = new ArrayList<>();
-    private int landingIndex;
-    /**Checks where an aircraft can land, and where it's landing, facing the yaw.**/
-    private PoseChecker landingChecker;
-    private Point3D landingSpot;
-    private double landingYaw;
-    /**True if the aircraft can turn to its landing heading as it comes down, rather than having to finish turning first.**/
-    private boolean landingTurnsOnWayDown;
-    /**True while the descent is held just above the ground for the aircraft to finish turning.**/
-    private boolean descentHeld;
-    /**True while the descent is held above a player or obstacle under where it's landing, and how long it's been clear.**/
-    private boolean waitingForPlayer;
-    private int playerClearTicks;
-    /**Reusable footprint buffers for checking whether anything is under the landing spot without allocating every tick.**/
-    private final VehicleShape.Columns landingFacing = new VehicleShape.Columns();
-    private final VehicleShape.Columns landingTarget = new VehicleShape.Columns();
-    private double lastDescentHeight = Double.MAX_VALUE;
-    /**How long the summon flight has been flying the aircraft in, in ticks, and whether it's given up, out of time or blocked.**/
-    private int flightTicks;
-    private boolean flightTimedOut;
-    private int settleTicks;
+    /**Runs aircraft fly-in planning, flight and landing.**/
+    private final FlightSummonController flight = new FlightSummonController(this);
 
     VehicleSummonJob(ISummonWorld world, UUID playerID, UUID vehicleID, String name) {
         this.world = world;
@@ -496,9 +415,8 @@ final class VehicleSummonJob {
                 stopControls();
                 return true;
             }
-            if (!flightTimedOut && ++flightTicks > FLIGHT_TIMEOUT) {
-                //Taking too long, likely blocked.
-                return giveUpFlying(player);
+            if (flight.checkTimeout(player)) {
+                return true;
             }
         }
         switch (phase) {
@@ -525,11 +443,11 @@ final class VehicleSummonJob {
             case FLY_TO_PLAYER:
             case FLY_TO_LANDING:
             case DESCEND:
-                return fly(player);
+                return flight.fly(player);
             case FIND_LANDING:
-                return findLanding(player);
+                return flight.findLanding(player);
             case PLAN_FLIGHT:
-                return planFlight(player);
+                return flight.planFlight(player);
         }
         return true;
     }
@@ -556,7 +474,7 @@ final class VehicleSummonJob {
 
     /**The height the aircraft's origin flies at, for tests.**/
     double getCruiseY() {
-        return cruiseY;
+        return flight.getCruiseY();
     }
 
     /**The route being driven, or null if none, for tests.**/
@@ -588,10 +506,10 @@ final class VehicleSummonJob {
         return phase == Phase.CLIMB || phase == Phase.FLY_TO_PLAYER || phase == Phase.FIND_LANDING || phase == Phase.FLY_TO_LANDING || phase == Phase.DESCEND || (phase == Phase.FIND_SPOT && spotPurpose == SpotPurpose.FLIGHT_TIMEOUT);
     }
 
-    private void setPhase(Phase phase) {
+    void setPhase(Phase phase) {
         this.phase = phase;
         this.phaseTicks = 0;
-        this.flightProgressTicks = 0;
+        this.flight.onPhaseChanged();
         //A plan to follow the caller is only for the route being driven.
         this.followPlanner = null;
     }
@@ -708,13 +626,7 @@ final class VehicleSummonJob {
         }
         placeShape = trailer != null ? shape.withTrailer(trailer) : shape;
         if (flyIn) {
-            landingChecker = new PoseChecker(new TerrainMap(world.getTerrain()), shape);
-            if (isIndoors(player)) {
-                message(player, LanguageSystem.INTERACT_PHONE_INDOORS);
-                releaseChunk();
-                return true;
-            }
-            return startFlight(player);
+            return flight.start(player);
         }
         if (isAircraft) {
             return teleportAircraftToGround(player);
@@ -729,11 +641,11 @@ final class VehicleSummonJob {
     }
 
     /**Stops keeping the vehicle's old chunk loaded.  It unloads on its own shortly after.**/
-    private void releaseChunk() {
+    void releaseChunk() {
         forcedChunk = null;
     }
 
-    private double getSummonDistance() {
+    double getSummonDistance() {
         double distance = vehicle.getSummonDistance();
         return distance > 0 ? distance : DEFAULT_SUMMON_DISTANCE;
     }
@@ -749,7 +661,7 @@ final class VehicleSummonJob {
      * 90 degrees anticlockwise of its nose, so with the left side to the target the nose points 90 degrees round from
      * it, and each degree the angle goes round towards the front turns the nose a degree towards the target.
      */
-    private double getArrivalYaw(Point3D from, Point3D target) {
+    double getArrivalYaw(Point3D from, Point3D target) {
         return yawTowards(from, target) - 90 + vehicle.getArrivalAngle();
     }
 
@@ -835,7 +747,7 @@ final class VehicleSummonJob {
      * Starts looking for somewhere by the player at the center to put the vehicle, rather than drive it, for the
      * purpose.  It's pulled up the way it would be driving in, but may go further out to find somewhere it fits.
      */
-    private void startSpotSearch(Point3D center, SpotPurpose purpose) {
+    void startSpotSearch(Point3D center, SpotPurpose purpose) {
         ArrivalPlanner.Settings settings = new ArrivalPlanner.Settings();
         setArrival(settings);
         settings.drivesIn = false;
@@ -895,7 +807,7 @@ final class VehicleSummonJob {
             case FLIGHT_TIMEOUT: {
                 if (driveOnly) {
                     //Never searched for a nearby one, but in case: it's never teleported.
-                    return stopFlightWhereItIs(player);
+                    return flight.stopFlightWhereItIs(player);
                 }
                 //Stop the flight before saving the aircraft to move it, or it'd fly back to its old target once placed.
                 vehicle.stopFlight();
@@ -939,7 +851,7 @@ final class VehicleSummonJob {
      * How far round from in front of the player an offset from them is: 0 ahead, 1 ahead to one side,
      * 2 to the side, 3 behind to one side, and 4 behind.
      */
-    private int getSector(double dx, double dz) {
+    int getSector(double dx, double dz) {
         return (int) Math.round(getAngleOffFront(dx, dz) / 45);
     }
 
@@ -949,7 +861,7 @@ final class VehicleSummonJob {
     }
 
     /**The horizontal direction the player is looking, as an angle for sin/cos (x, z).**/
-    private static double getLookAngle(ISummonPlayer player) {
+    static double getLookAngle(ISummonPlayer player) {
         Point3D look = player.getLookDirection();
         return Math.atan2(look.x, look.z);
     }
@@ -1141,7 +1053,7 @@ final class VehicleSummonJob {
         teleport(new Point3D(groundSpot.x, groundSpot.y + shape.groundOffset(), groundSpot.z), yaw, 0, next, doneMessage);
     }
 
-    private void teleport(Point3D position, double yaw, Phase next, LanguageEntry doneMessage) {
+    void teleport(Point3D position, double yaw, Phase next, LanguageEntry doneMessage) {
         teleport(position, yaw, 0, next, doneMessage);
     }
 
@@ -1174,7 +1086,7 @@ final class VehicleSummonJob {
         teleportData = null;
         if (afterTeleport == Phase.FLY_TO_PLAYER) {
             //Placed in the air.  Hold it there from the start, so nothing from here on can leave it to fall.
-            flyTo(vehicle.getPosition().copy(), FLY_SPEED);
+            flight.holdPlacedInAir();
         }
         if (cancelled) {
             stopVehicle();
@@ -1679,469 +1591,14 @@ final class VehicleSummonJob {
         return false;
     }
 
-    /**
-     * Starts working out how high to fly in: high enough to clear everything on the straight way in to the player, from
-     * the summon distance in front of them if it's to be placed, or from where it is if it's nearby.
-     */
-    private boolean startFlight(ISummonPlayer player) {
-        Point3D playerPosition = player.getPosition();
-        Point3D from;
-        if (driveOnly) {
-            from = vehicle.getPosition();
-            flightSpawn = null;
-        } else {
-            //Arrive from in front of the player.
-            double distance = getSummonDistance();
-            flightSpawn = new Point3D(playerPosition.x + Math.sin(frontAngle) * distance, 0, playerPosition.z + Math.cos(frontAngle) * distance);
-            from = flightSpawn;
-        }
-        double height = shape.top - shape.bottom;
-        corridor = new FlightCorridor(landingChecker.terrain, playerPosition.y, world.getMaxHeight(), CRUISE_CLEARANCE + height, getCorridorRadius(), getCorridorStride(), from.x, from.z, playerPosition.x, playerPosition.z);
-        setPhase(Phase.PLAN_FLIGHT);
-        return false;
-    }
-
-    /**How far either side of the straight way the aircraft flies to check, in blocks: wide enough for it at any heading.**/
-    private double getCorridorRadius() {
-        return shape.radius() + CORRIDOR_MARGIN;
-    }
-
-    /**How far apart the columns checked along the way it flies are, in blocks: see {@link #MAX_CORRIDOR_STRIDE}.**/
-    private int getCorridorStride() {
-        return Math.max(1, Math.min(MAX_CORRIDOR_STRIDE, (int) Math.floor(shape.side * 2)));
-    }
-
-    /**Carries on working out how high to fly, and sets off once it knows.**/
-    private boolean planFlight(ISummonPlayer player) {
-        if (!corridor.step(tickTime)) {
-            return false;
-        }
-        //Fly with the bottom the clearance above the highest thing on the way.
-        cruiseY = corridor.getFloor() + CRUISE_CLEARANCE - shape.bottom;
-        corridor = null;
-        if (driveOnly && !hasRoomToClimb()) {
-            //Nearby under a roof.  It can't be teleported out, so it can't come.
-            park();
-            message(player, LanguageSystem.INTERACT_PHONE_NOROOMABOVE);
-            return true;
-        }
-        if (driveOnly && vehicle.getTowedCount() > 0) {
-            //Leave anything it's towing safely parked on the ground before taking off, as calls from afar do.
-            vehicle.disconnectTowed();
-            message(player, LanguageSystem.INTERACT_PHONE_TRAILERSLEFT);
-        }
-        vehicle.startEngines(true);
-        //A new call takes over from any earlier one that left it in the sky.
-        vehicle.clearHold();
-        vehicle.setGearUp(true);
-        vehicle.setParkingBrake(false);
-        vehicle.setThrottle(0);
-        if (!driveOnly) {
-            flightSpawn.y = cruiseY;
-            teleport(flightSpawn, yawTowards(flightSpawn, player.getPosition()), Phase.FLY_TO_PLAYER, LanguageSystem.INTERACT_PHONE_ONITSWAY);
-        } else {
-            message(player, LanguageSystem.INTERACT_PHONE_ONITSWAY);
-            flyTo(new Point3D(vehicle.getPosition().x, cruiseY, vehicle.getPosition().z), FLY_SPEED * 0.5);
-            setPhase(Phase.CLIMB);
-        }
-        return false;
-    }
-
-    /**
-     * True if the aircraft has room to climb straight up from where it is to cruiseY: every block column it covers is
-     * clear from just above the ground up to where its top will be.  One question of the world for each column.
-     */
-    private boolean hasRoomToClimb() {
-        Point3D position = vehicle.getPosition();
-        double climb = cruiseY - position.y;
-        if (climb <= 0) {
-            return true;
-        }
-        double ground = position.y - shape.groundOffset();
-        int y = (int) Math.floor(ground);
-        double above = ground - y;
-        for (VehicleShape.Column column : shape.getFootprint(position.x, position.z, vehicle.getYaw())) {
-            if (!landingChecker.terrain.isClear(column.x, y, column.z, above + Math.max(column.low, PoseChecker.PARKING_CLEARANCE), above + column.high + climb)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**Flies the aircraft to the target at up to the speed, in blocks a tick, and notes it's where it's headed.**/
-    private void flyTo(Point3D target, double speed) {
-        flightTarget = target;
-        vehicle.flyTo(target, speed);
-    }
-
-    /**
-     * Checks the flight is getting closer to where it's headed, every {@link #FLIGHT_PROGRESS_INTERVAL} ticks, and
-     * returns false if it's not, as something's in the way.  The target may move, following the player, but the flight
-     * is far faster than them.  It doesn't count near the target, where it eases in and waits to finish turning, nor
-     * coming down, which stops when it rests on something.
-     */
-    private boolean isGettingCloser(Point3D position) {
-        double distance = position.distanceTo(flightTarget);
-        if (distance < FLIGHT_NEAR_TARGET) {
-            flightProgressTicks = 0;
-            return true;
-        }
-        if (flightProgressTicks == 0) {
-            flightProgressDistance = distance;
-        }
-        if (++flightProgressTicks < FLIGHT_PROGRESS_INTERVAL) {
-            return true;
-        }
-        flightProgressTicks = 0;
-        return flightProgressDistance - distance >= FLIGHT_MIN_PROGRESS;
-    }
-
-    /**
-     * Something's in the flight's way.  The first time, climb {@link #FLIGHT_RETRY_CLIMB} higher from where it is and
-     * carry on over the player from there, looking for somewhere to land again.  After that, give up as if it had run
-     * out of time.
-     */
-    private boolean onFlightBlocked(ISummonPlayer player, Point3D position) {
-        if (!flightRetried && cruiseY + FLIGHT_RETRY_CLIMB + shape.top < world.getMaxHeight()) {
-            flightRetried = true;
-            cruiseY += FLIGHT_RETRY_CLIMB;
-            vehicle.setGearUp(true);
-            flyTo(new Point3D(position.x, cruiseY, position.z), FLY_SPEED * 0.5);
-            setPhase(Phase.CLIMB);
-            return false;
-        }
-        return giveUpFlying(player);
-    }
-
-    /**
-     * Stops flying the aircraft in, as it's taken too long or can't get through.  One from afar is held where it is
-     * while somewhere on the ground by the player is found for it; one that was nearby is never teleported, so it's
-     * left where it's got to.
-     */
-    private boolean giveUpFlying(ISummonPlayer player) {
-        flightTimedOut = true;
-        if (driveOnly) {
-            return stopFlightWhereItIs(player);
-        }
-        flyTo(vehicle.getPosition().copy(), FLY_SPEED);
-        frontAngle = getLookAngle(player);
-        startSpotSearch(player.getPosition(), SpotPurpose.FLIGHT_TIMEOUT);
-        return false;
-    }
-
-    /**
-     * Ends a flight that's taken too long or can't get through without moving the aircraft: parked if it's on the ground, else held in the
-     * air where it is until a player gets in.  For one that was nearby, which is never teleported.
-     */
-    private boolean stopFlightWhereItIs(ISummonPlayer player) {
-        if (vehicle.hasWheelsDown()) {
-            vehicle.stopFlight();
-            vehicle.setGearUp(false);
-            park();
-        } else {
-            vehicle.holdInAir();
-            stopControls();
-        }
-        message(player, LanguageSystem.INTERACT_PHONE_FLIGHTSTOPPED);
-        return true;
-    }
-
-    private boolean fly(ISummonPlayer player) {
-        Point3D position = vehicle.getPosition();
-        if (phase != Phase.DESCEND && !isGettingCloser(position)) {
-            return onFlightBlocked(player, position);
-        }
-        switch (phase) {
-            case CLIMB: {
-                if (Math.abs(position.y - cruiseY) < 1) {
-                    setPhase(Phase.FLY_TO_PLAYER);
-                }
-                break;
-            }
-            case FLY_TO_PLAYER: {
-                //Follow the player as they move.
-                Point3D target = new Point3D(player.getPosition().x, cruiseY, player.getPosition().z);
-                if (phaseTicks == 1 || phaseTicks % 10 == 0) {
-                    flyTo(target, FLY_SPEED);
-                }
-                if (horizontalDistance(position, target) < 1.5 && Math.abs(position.y - cruiseY) < 1) {
-                    //Overhead.  Look for somewhere to land.
-                    startLandingSearch(player);
-                }
-                break;
-            }
-            case FLY_TO_LANDING: {
-                if (horizontalDistance(position, landingSpot) < 0.75) {
-                    //If there isn't room to turn on the way down, finish turning up here first.
-                    if (!landingTurnsOnWayDown && !isFacingLandingHeading()) {
-                        break;
-                    }
-                    vehicle.setGearUp(false);
-                    setPhase(Phase.DESCEND);
-                    //Until it's facing its landing heading, only come down to just above the ground and wait there.
-                    descentHeld = !isFacingLandingHeading();
-                    flyTo(descentHeld ? getDescentHold() : getDescentTarget(), DESCEND_SPEED);
-                }
-                break;
-            }
-            case DESCEND: {
-                if (settleTicks == 0 && waitForPlayerUnder(player, position)) {
-                    break;
-                }
-                if (descentHeld) {
-                    if (isFacingLandingHeading()) {
-                        //Finished turning.  Carry on down.
-                        descentHeld = false;
-                        setPhase(Phase.DESCEND);
-                        flyTo(getDescentTarget(), DESCEND_SPEED);
-                    }
-                    break;
-                }
-                double heightLeft = position.y - (landingSpot.y + shape.groundOffset());
-                boolean wheelsDown = vehicle.hasWheelsDown();
-                //If we've stopped sinking, we're resting on something.  Call that landed rather than hang there.
-                boolean stalled = false;
-                if (phaseTicks % 40 == 0) {
-                    stalled = phaseTicks > 40 && lastDescentHeight - heightLeft < 0.1;
-                    lastDescentHeight = heightLeft;
-                }
-                //Keep pressing down for a moment after first contact, so every wheel settles onto
-                //the ground instead of the first one to touch holding the rest up.
-                if ((wheelsDown || stalled || heightLeft < -0.5) && settleTicks == 0) {
-                    settleTicks = SETTLE_TICKS;
-                }
-                if (settleTicks > 0 && --settleTicks == 0) {
-                    vehicle.stopFlight();
-                    park();
-                    message(player, LanguageSystem.INTERACT_PHONE_LANDED);
-                    return true;
-                }
-                break;
-            }
-            default:
-                break;
-        }
-        return false;
-    }
-
-    /**
-     * Holds the descent above any player or obstacle under where the aircraft is landing, and returns true while it's
-     * held.  Once the area has been clear for {@link #PLAYER_CLEAR_TICKS}, it carries on down as it was.  The flight's
-     * timeout still runs meanwhile, so something that stays put doesn't keep it up there for ever.
-     */
-    private boolean waitForPlayerUnder(ISummonPlayer caller, Point3D position) {
-        double obstacleTop = getUnderLandingTop(caller, position);
-        if (!Double.isNaN(obstacleTop)) {
-            if (!waitingForPlayer) {
-                waitingForPlayer = true;
-                //Hold above the player or obstacle, or where it is if that's higher.
-                double holdY = Math.max(position.y, obstacleTop + PLAYER_HEAD_CLEARANCE - shape.bottom);
-                flyTo(new Point3D(landingSpot.x, holdY, landingSpot.z), DESCEND_SPEED);
-            }
-            playerClearTicks = 0;
-            return true;
-        }
-        if (!waitingForPlayer) {
-            return false;
-        }
-        if (++playerClearTicks < PLAYER_CLEAR_TICKS) {
-            return true;
-        }
-        waitingForPlayer = false;
-        //Start the descent's checks afresh, as it's been stopped, not resting on anything.
-        setPhase(Phase.DESCEND);
-        lastDescentHeight = Double.MAX_VALUE;
-        flyTo(descentHeld ? getDescentHold() : getDescentTarget(), DESCEND_SPEED);
-        return false;
-    }
-
-    /**
-     * Returns the top Y of any player or obstacle under where the aircraft is landing (in a block column it covers
-     * there, turned either the way it's facing or the way it'll land, between the ground and it), or NaN if clear.
-     */
-    private double getUnderLandingTop(ISummonPlayer caller, Point3D position) {
-        double reach = shape.radius() + PLAYER_RADIUS + 1;
-        Point3D min = new Point3D(landingSpot.x - reach, landingSpot.y - 1, landingSpot.z - reach);
-        Point3D max = new Point3D(landingSpot.x + reach, position.y + shape.top, landingSpot.z + reach);
-        List<Point3D> players = world.getPlayersWithin(min, max);
-        world.getObstaclesWithin(min, max, caller.getID(), vehicle, obstacles);
-        if (players.isEmpty() && obstacles.isEmpty()) {
-            return Double.NaN;
-        }
-        shape.getFootprint(landingSpot.x, landingSpot.z, vehicle.getYaw(), PLAYER_RADIUS, landingFacing);
-        shape.getFootprint(landingSpot.x, landingSpot.z, landingYaw, PLAYER_RADIUS, landingTarget);
-        double highest = Double.NaN;
-        for (Point3D player : players) {
-            //Every block column the player stands in.
-            if (overlapsFootprint(player.x - PLAYER_RADIUS, player.z - PLAYER_RADIUS, player.x + PLAYER_RADIUS, player.z + PLAYER_RADIUS)) {
-                double top = Math.max(landingSpot.y + PLAYER_HEIGHT, player.y + PLAYER_HEIGHT);
-                highest = Double.isNaN(highest) ? top : Math.max(highest, top);
-            }
-        }
-        for (double[] box : obstacles) {
-            if (overlapsFootprint(box[0], box[2], box[3], box[5])) {
-                highest = Double.isNaN(highest) ? box[4] : Math.max(highest, box[4]);
-            }
-        }
-        return highest;
-    }
-
-    private boolean overlapsFootprint(double minX, double minZ, double maxX, double maxZ) {
-        int x0 = (int) Math.floor(minX);
-        int x1 = (int) Math.floor(maxX);
-        int z0 = (int) Math.floor(minZ);
-        int z1 = (int) Math.floor(maxZ);
-        for (int x = x0; x <= x1; ++x) {
-            for (int z = z0; z <= z1; ++z) {
-                if (covers(landingFacing, x, z) || covers(landingTarget, x, z)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean covers(VehicleShape.Columns footprint, int x, int z) {
-        for (int i = 0; i < footprint.count; ++i) {
-            if (footprint.x[i] == x && footprint.z[i] == z) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean isFacingLandingHeading() {
-        return FlightAutopilot.isFacing(vehicle.getYaw(), landingYaw);
-    }
-
-    /**
-     * Where the descent aims: a block below where the wheels meet the ground.  The flight eases off as it
-     * nears its target, so aiming at the ground itself would crawl the last bit and stop short.  The ground
-     * stops us; we finish when the wheels touch.
-     */
-    private Point3D getDescentTarget() {
-        return new Point3D(landingSpot.x, landingSpot.y + shape.groundOffset() - LANDING_OVERSHOOT, landingSpot.z);
-    }
-
-    /**Where the descent waits for the aircraft to finish turning, just above the ground.**/
-    private Point3D getDescentHold() {
-        return new Point3D(landingSpot.x, landingSpot.y + shape.groundOffset() + LANDING_TURN_HOLD, landingSpot.z);
-    }
-
-    private void startLandingSearch(ISummonPlayer player) {
-        setPhase(Phase.FIND_LANDING);
-        landingCandidates.clear();
-        Point3D center = player.getPosition();
-        for (int dx = -LANDING_RADIUS; dx <= LANDING_RADIUS; dx += 2) {
-            for (int dz = -LANDING_RADIUS; dz <= LANDING_RADIUS; dz += 2) {
-                double distance = Math.hypot(dx, dz);
-                //Not on top of the player.
-                if (distance <= LANDING_RADIUS && distance > shape.radius() + 1.5) {
-                    landingCandidates.add(new Point3D(Math.floor(center.x) + dx + 0.5, 0, Math.floor(center.z) + dz + 0.5));
-                }
-            }
-        }
-        //In front of the player first, then to the sides, then behind, and the nearest first in each.
-        frontAngle = getLookAngle(player);
-        landingCandidates.sort((a, b) -> {
-            int sectorA = getSector(a.x - center.x, a.z - center.z);
-            int sectorB = getSector(b.x - center.x, b.z - center.z);
-            return sectorA != sectorB ? Integer.compare(sectorA, sectorB) : Double.compare(horizontalDistance(a, center), horizontalDistance(b, center));
-        });
-        landingIndex = 0;
-    }
-
-    private boolean findLanding(ISummonPlayer player) {
-        long startTime = System.nanoTime();
-        while (System.nanoTime() - startTime < tickTime) {
-            if (landingIndex >= landingCandidates.size()) {
-                //Nowhere to land.  Stay overhead until a player gets in.
-                vehicle.holdInAir();
-                stopControls();
-                message(player, LanguageSystem.INTERACT_PHONE_HOVERING);
-                return true;
-            }
-            Point3D spot = landingCandidates.get(landingIndex++);
-            int x = (int) Math.floor(spot.x);
-            int z = (int) Math.floor(spot.z);
-            int groundY = getLandingGround(x, z);
-            if (groundY == TerrainMap.NO_SURFACE) {
-                continue;
-            }
-            //It has to be able to fly over to it at cruise height, too.
-            Point3D position = vehicle.getPosition();
-            if (!FlightCorridor.isLegClear(landingChecker.terrain, position.x, position.z, spot.x, spot.z, getCorridorRadius(), getCorridorStride(), cruiseY + shape.bottom, cruiseY + shape.top)) {
-                continue;
-            }
-            //Land with the side its arrival angle says to the player if it fits, or else turned whichever way it does.
-            double[] yaw = landingChecker.findLandingYaw(spot.x, groundY, spot.z, getArrivalYaw(spot, player.getPosition()), vehicle.getYaw(), cruiseY);
-            if (yaw != null) {
-                landingSpot = new Point3D(spot.x, groundY, spot.z);
-                landingYaw = yaw[0];
-                landingTurnsOnWayDown = yaw[1] == 1;
-                //Start turning now, smoothly, as it flies over to the spot.
-                vehicle.turnTo(landingYaw);
-                flyTo(new Point3D(spot.x, cruiseY, spot.z), FLY_SPEED * 0.4);
-                setPhase(Phase.FLY_TO_LANDING);
-                return false;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Returns the height of the ground under the cruising aircraft in this column: on the first block down with a solid
-     * top, or in the first with a low top that counts as ground, like a deck of bottom slabs over a drop (see
-     * {@link TerrainMap#isLandGround}), or {@link TerrainMap#NO_SURFACE} if liquid comes first or there's none.  Whether
-     * anything that isn't solid on top is in the way above it is for {@link PoseChecker#findLandingYaw} to say.
-     */
-    private int getLandingGround(int x, int z) {
-        TerrainMap terrain = landingChecker.terrain;
-        for (int y = (int) Math.floor(cruiseY); y > cruiseY - LANDING_SEARCH_DEPTH; --y) {
-            if (terrain.isLiquid(x, y, z)) {
-                return TerrainMap.NO_SURFACE;
-            }
-            if (terrain.isSolid(x, y, z)) {
-                return y + 1;
-            }
-            if (terrain.isLowTop(x, y, z) && terrain.isLandGround(x, y, z)) {
-                return y;
-            }
-        }
-        return TerrainMap.NO_SURFACE;
-    }
-
-    /**
-     * True if the player's under a roof: in the block column they're in and the eight round it, at least
-     * {@link #INDOORS_MIN_COVERED} have something above head height, up to the top of the world, that would stop an
-     * aircraft.  A lone block overhead, like a lamp or a sign arm, isn't a roof, but anything more is taken as one, as
-     * landing on a roof over the player is worse than not coming.  One question of the world for each column.
-     */
-    private boolean isIndoors(ISummonPlayer player) {
-        Point3D position = player.getPosition();
-        int x = (int) Math.floor(position.x);
-        int y = (int) Math.floor(position.y);
-        int z = (int) Math.floor(position.z);
-        double top = Math.min(world.getMaxHeight(), position.y + 256) - y;
-        int covered = 0;
-        for (int dx = -1; dx <= 1; ++dx) {
-            for (int dz = -1; dz <= 1; ++dz) {
-                if (!landingChecker.terrain.isClear(x + dx, y, z + dz, 2, top) && ++covered >= INDOORS_MIN_COVERED) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     //-----CONTROLS-----
 
-    private void stopControls() {
+    void stopControls() {
         rememberDriving();
         vehicle.stopControls();
     }
 
-    private void park() {
+    void park() {
         rememberDriving();
         vehicle.park();
     }
@@ -2162,15 +1619,15 @@ final class VehicleSummonJob {
 
     //-----HELPERS-----
 
-    private static double horizontalDistance(Point3D a, Point3D b) {
+    static double horizontalDistance(Point3D a, Point3D b) {
         return Math.hypot(a.x - b.x, a.z - b.z);
     }
 
-    private static double yawTowards(Point3D from, Point3D to) {
+    static double yawTowards(Point3D from, Point3D to) {
         return Math.toDegrees(Math.atan2(to.x - from.x, to.z - from.z));
     }
 
-    private void message(ISummonPlayer player, LanguageEntry language) {
+    void message(ISummonPlayer player, LanguageEntry language) {
         player.message(language, name);
     }
 }

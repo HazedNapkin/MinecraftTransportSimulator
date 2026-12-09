@@ -52,7 +52,7 @@ public class SummonScorecardTest {
     private static final String BASELINE = "/summoning/scorecard-baseline.tsv";
     /**How many made-up places are scored, and the vehicles that are summoned to each.**/
     private static final int FUZZ_PLACES = 30;
-    private static final String[] FUZZ_VEHICLES = { "car", "truck" };
+    private static final String[] FUZZ_VEHICLES = { "car", "truck", "cartrailer" };
     /**What's added up over every scenario to show at a glance, and what the worst of is shown.**/
     private static final String[] SUMMED = { "found", "hidden", "arrived", "expansions", "worldCalls", "misfits", "clipped", "controlsSent", "planMb" };
     private static final String[] WORST = { "stopError", "parkSpeed", "yawError", "gapLost", "stray" };
@@ -134,7 +134,7 @@ public class SummonScorecardTest {
         Route route = plan.route;
         if (route.placed) {
             Route.Pose first = route.getStart();
-            scorecard.put(name, "hidden", SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape), place.player, first.x, first.y, first.z) ? 0 : 1);
+            scorecard.put(name, "hidden", SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.placeShape), place.player, first.x, first.y, first.z) ? 0 : 1);
         }
         scorecard.put(name, "length", route.getLength());
         scorecard.put(name, "cusps", route.getCusps().size());
@@ -142,6 +142,7 @@ public class SummonScorecardTest {
         SimDrive.Setup setup = new SimDrive.Setup();
         setup.terrain = place.terrain;
         setup.shape = vehicle.shape;
+        setup.trailer = vehicle.trailer;
         setup.player = place.player;
         setup.medium = vehicle.medium;
         SimDrive.Result drive = SimDrive.run(route, vehicle.kinematics, vehicle.dynamics.copy().skidSteer(place.skidSteer), setup);
@@ -270,6 +271,7 @@ public class SummonScorecardTest {
             SimDrive.Setup setup = new SimDrive.Setup();
             setup.terrain = place.terrain;
             setup.shape = vehicle.shape;
+            setup.trailer = vehicle.trailer;
             setup.player = moved;
             setup.medium = vehicle.medium;
             SimDrive.Result drive = SimDrive.run(joined, vehicle.kinematics, vehicle.dynamics, setup);

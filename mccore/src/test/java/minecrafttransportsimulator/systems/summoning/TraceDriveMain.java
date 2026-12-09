@@ -59,6 +59,8 @@ public final class TraceDriveMain {
             }
             setup.terrain = place.terrain;
             setup.shape = vehicle.shape;
+            setup.trailer = vehicle.trailer;
+            setup.medium = vehicle.medium;
             setup.player = place.player;
             result = SimDrive.run(plan.route, vehicle.kinematics, vehicle.dynamics.copy().skidSteer(place.skidSteer), setup);
         }

@@ -13,6 +13,7 @@ import minecrafttransportsimulator.systems.navigation.HybridSearch;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
+import minecrafttransportsimulator.systems.navigation.Trailer;
 
 /**
  * What must be true of every summon, whatever the vehicle and wherever it is, checked over every place there is and
@@ -25,13 +26,16 @@ import minecrafttransportsimulator.systems.navigation.TerrainMap;
  * them are found today: see {@link SummonScenarios#countMisfitsBetweenPoses}.
  * Planning must find the same route however its time is sliced, as in game that depends on what else the server is
  * doing.  And driven by a vehicle that does as the drive plans, it must get there without touching the player.
+ * <p>
+ * A vehicle towing a trailer must have room for both lined up where it sets off and pulls up, and the trailer, followed
+ * along the route as MTS tows it, must fit and keep off the player at every pose too.
  *
  * @author HazedNapkin
  */
 public class SummonInvariantsTest {
     /**How many made-up places are checked, and the vehicles summoned to each.**/
     private static final int FUZZ_PLACES = 40;
-    private static final String[] FUZZ_VEHICLES = { "car", "bus", "tank" };
+    private static final String[] FUZZ_VEHICLES = { "car", "bus", "tank", "cartrailer" };
     /**Furthest apart poses may be, in blocks: a little over the half block routes are checked at.**/
     private static final double MAX_POSE_SPACING = 0.75;
     /**How much tighter than its tightest turn a route may seem to turn between poses, as they're a chord apart.**/
@@ -125,6 +129,10 @@ public class SummonInvariantsTest {
         if (gaps.getNearestDistance(end.x, end.z, end.yaw) < ArrivalPlanner.TIGHT_GAP - 0.1) {
             broken.add(String.format("%s: pulls up %.2f from the player", name, gaps.getNearestDistance(end.x, end.z, end.yaw)));
         }
+        Trailer trailer = each.vehicle.trailer;
+        if (trailer != null) {
+            checkTrailer(each, plan, broken);
+        }
         if (route.getCusps().size() + (route.hasPivots() ? 1 : 0) > new HybridSearch.Settings().maxCusps + 1) {
             broken.add(name + ": changes direction too often");
         }
@@ -186,11 +194,47 @@ public class SummonInvariantsTest {
         }
     }
 
+    /**Adds what's wrong with where the trailer goes along the route planned for the case, if anything, to the list.**/
+    private static void checkTrailer(Case each, SummonScenarios.Plan plan, List<String> broken) {
+        Route route = plan.route;
+        String name = each.name();
+        Trailer trailer = each.vehicle.trailer;
+        PoseChecker both = new PoseChecker(new TerrainMap(each.place.terrain, each.vehicle.medium), each.vehicle.placeShape);
+        Route.Pose start = route.getStart();
+        Route.Pose end = route.getEnd();
+        if (route.placed && !both.canPark(start.x, start.y, start.z, start.yaw)) {
+            broken.add(name + ": can't be placed with its trailer where it sets off");
+        }
+        if (!both.canPark(end.x, end.y, end.z, end.yaw)) {
+            broken.add(name + ": hasn't room for its trailer where it pulls up");
+        }
+        if (plan.settings.allowReverse || plan.settings.allowPivot) {
+            broken.add(name + ": may back up or turn on the spot with a trailer");
+        }
+        PoseChecker checker = new PoseChecker(new TerrainMap(each.place.terrain, each.vehicle.medium), trailer.shape);
+        checker.setMaxUp(each.vehicle.kinematics.getMaxUp());
+        int misfit = trailer.findMisfit(route, checker, plan.settings.maxUp, plan.settings.maxDown, RoutePlanner.TRAILER_MAX_HITCH_ANGLE);
+        if (misfit >= 0) {
+            broken.add(String.format("%s: the trailer doesn't fit at pose %d of %d", name, misfit, route.poses.size()));
+        }
+        ArrivalPlanner gaps = new ArrivalPlanner(new PoseChecker(new TerrainMap(each.place.terrain, each.vehicle.medium), trailer.shape), new ArrivalPlanner.Settings(), each.place.player, 0);
+        Trailer.Follower follower = trailer.follow(start.x, start.z, start.yaw);
+        for (int i = 0; i < route.poses.size(); ++i) {
+            Route.Pose pose = route.poses.get(i);
+            follower.step(pose.x, pose.z, pose.yaw);
+            if (gaps.getNearestDistance(follower.x, follower.z, follower.yaw) < PLAYER_RADIUS) {
+                broken.add(String.format("%s: the trailer goes through the player at pose %d of %d", name, i, route.poses.size()));
+                break;
+            }
+        }
+    }
+
     @Test
     public void planningDoesNotDependOnHowItsTimeIsSliced() {
         //Slices short enough that every stage is cut into many.
         long slice = 200_000;
-        for (Case each : getCases().subList(0, 45)) {
+        //The same places as before the car with a trailer was added, which it's one more case at each of.
+        for (Case each : getCases().subList(0, 53)) {
             SummonScenarios.Plan whole = SummonScenarios.plan(each.place, each.vehicle, Long.MAX_VALUE);
             SummonScenarios.Plan again = SummonScenarios.plan(each.place, each.vehicle, Long.MAX_VALUE);
             SummonScenarios.Plan sliced = SummonScenarios.plan(each.place, each.vehicle, slice);
@@ -224,6 +268,7 @@ public class SummonInvariantsTest {
             }
             SimDrive.Setup setup = new SimDrive.Setup();
             setup.shape = each.vehicle.shape;
+            setup.trailer = each.vehicle.trailer;
             setup.player = each.place.player;
             setup.medium = each.vehicle.medium;
             SimDrive.Result drive = SimDrive.run(plan.route, each.vehicle.kinematics, each.vehicle.dynamics.copy().skidSteer(each.place.skidSteer), setup);

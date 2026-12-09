@@ -14,6 +14,7 @@ import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
+import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -38,6 +39,10 @@ final class SummonScenarios {
         final boolean onlyWhereNamed;
         /**What it drives on: land, water or both.**/
         final Medium medium;
+        /**What it tows, or null if nothing.  Its shape is then the vehicle's alone.**/
+        final Trailer trailer;
+        /**Its shape with anything it tows lined up behind, as where it pulls up and sets off must have room for.**/
+        final VehicleShape placeShape;
 
         /**
          * A box of a vehicle, length by width by height, its middle centerZ ahead of its origin, with a wheel near each
@@ -69,6 +74,23 @@ final class SummonScenarios {
             List<double[]> wheels = Arrays.asList(new double[] { wheelX, 0.3, centerZ + wheelbase / 2, 0.25, 0.3 }, new double[] { -wheelX, 0.3, centerZ + wheelbase / 2, 0.25, 0.3 }, new double[] { wheelX, 0.3, centerZ - wheelbase / 2, 0.25, 0.3 }, new double[] { -wheelX, 0.3, centerZ - wheelbase / 2, 0.25, 0.3 });
             this.shape = VehicleShape.of(raw, wheels);
             this.kinematics = new VehicleKinematics(wheelbase, 0.35, 0, false, maxUp);
+            this.trailer = null;
+            this.placeShape = shape;
+        }
+
+        /**
+         * The vehicle towing a trailer the length by width by height, with its axle in the middle, its hookup hookup
+         * blocks ahead of that, hitched hitch blocks behind the vehicle's origin.  It speeds up and stops by the dynamics.
+         */
+        Vehicle(String name, Vehicle tow, double length, double width, double height, double hookup, double hitch, SimVehicle.Spec dynamics) {
+            this.name = name;
+            this.medium = tow.medium;
+            this.dynamics = dynamics;
+            this.onlyWhereNamed = false;
+            this.shape = tow.shape;
+            this.kinematics = tow.kinematics;
+            this.trailer = new Trailer(new Vehicle(name + "-trailer", length, width, height, 0, 1, dynamics).shape, 0, -hitch, 0, hookup, false, 0);
+            this.placeShape = shape.withTrailer(trailer);
         }
     }
 
@@ -92,8 +114,14 @@ final class SummonScenarios {
                 //takes a while to bite.  The boat steers about its propeller as MTS does, so its wheelbase is the span
                 //from that to its bow, and it climbs nothing, being aground out of the water.
                 new Vehicle("boat", 6, 2.4, 1.8, 0, 3.4, new SimVehicle.Spec().power(2).brakes(1.2).lag(0.5).drag(0.6), 0, true, Medium.WATER),
-                new Vehicle("amphib", 4.8, 2.2, 2, 0, 2.8, new SimVehicle.Spec().power(2.5).brakes(4).lag(0.3).drag(0.45), VehicleKinematics.MAX_PLANNED_UP, true, Medium.AMPHIBIOUS));
+                new Vehicle("amphib", 4.8, 2.2, 2, 0, 2.8, new SimVehicle.Spec().power(2.5).brakes(4).lag(0.3).drag(0.45), VehicleKinematics.MAX_PLANNED_UP, true, Medium.AMPHIBIOUS),
+                //The car towing a box trailer on a drawbar, which slows it and makes it stop worse, as a trailer's mass does
+                //in MTS, whose own brakes don't count while it's towed.
+                new Vehicle("cartrailer", CAR, 3.5, 1.9, 1.8, 3, 2.4, new SimVehicle.Spec().power(2.5).brakes(5).lag(0.2).drag(0.3)));
     }
+
+    /**The car, which the car with a trailer tows with.**/
+    private static final Vehicle CAR = new Vehicle("car", 4.2, 1.9, 1.5, 0, 2.6, new SimVehicle.Spec().power(3.5).brakes(7).lag(0.15).drag(0.3));
 
     static Vehicle vehicle(String name) {
         for (Vehicle vehicle : vehicles()) {
@@ -305,6 +333,7 @@ final class SummonScenarios {
         settings.turnRadius = VehicleSummonJob.TURN_RADIUS_MARGIN * vehicle.kinematics.getTurnRadius(VehicleSummonJob.TURN_SPEED);
         settings.allowReverse = place.start != null && !place.skidSteer;
         settings.allowPivot = place.skidSteer;
+        settings.trailer = vehicle.trailer;
         return settings;
     }
 

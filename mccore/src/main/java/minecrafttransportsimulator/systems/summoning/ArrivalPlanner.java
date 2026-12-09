@@ -68,7 +68,7 @@ final class ArrivalPlanner {
     /**How far apart the distances further out than the gap a goal is tried at are, in blocks.**/
     private static final double EXTRA_GAP_STEP = 0.5;
     /**Half the width of the player, which the vehicle must keep out of the block columns of.**/
-    private static final double PLAYER_RADIUS = 0.3;
+    static final double PLAYER_RADIUS = 0.3;
     /**How tall the player is, which they need clear to walk to the vehicle, and how far apart that's checked, in blocks.**/
     private static final double PLAYER_HEIGHT = 1.8;
     private static final double WALK_SPACING = 0.25;

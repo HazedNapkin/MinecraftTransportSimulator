@@ -12,6 +12,7 @@ import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.SpeedProfile;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
+import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -24,6 +25,9 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
  * What it measures is what a player notices: whether the vehicle got there, how far from where it should have stopped
  * and how squarely, how near it came to them, whether it cut through anything on the way, how long it took, and how
  * smoothly it was driven.  It also counts the control changes the job would send to clients.
+ * <p>
+ * A vehicle towing a trailer sets off standing, as the job places it, and the trailer is followed behind it as MTS
+ * would tow it: it counts in whether anything clipped and how near the player anything came.
  *
  * @author HazedNapkin
  */
@@ -54,6 +58,8 @@ final class SimDrive {
         VehicleShape shape;
         /**The player it's coming to, to measure how near it comes to them, or null not to.**/
         Point3D player;
+        /**What it tows, lined up behind it at the start, or null if nothing.**/
+        Trailer trailer;
         /**How far to the side of the start of the route, and how far turned from it, the vehicle sets off.**/
         double sideOffset;
         double yawOffset;
@@ -126,7 +132,9 @@ final class SimDrive {
         double plannedBraking = setup.memory != null && !Double.isNaN(setup.memory.getBraking(setup.kind)) ? setup.memory.getPlannedBraking(setup.kind, VehicleSummonJob.BRAKING) : VehicleSummonJob.getUnlearntBraking(setup.medium);
         profileSettings.braking = plannedBraking;
         profileSettings.minSpeed = VehicleSummonJob.MIN_SPEED;
-        SpeedProfile profile = SpeedProfile.plan(route, kinematics, profileSettings, route.placed ? Double.MAX_VALUE : 0);
+        //Placed towing something, it's placed standing, to wait for the trailer to be hitched again.
+        boolean placedMoving = route.placed && setup.trailer == null;
+        SpeedProfile profile = SpeedProfile.plan(route, kinematics, profileSettings, placedMoving ? Double.MAX_VALUE : 0);
         PathTracker.Settings trackerSettings = new PathTracker.Settings();
         trackerSettings.braking = plannedBraking;
         PathTracker tracker = new PathTracker(route, profile, kinematics, trackerSettings);
@@ -134,13 +142,14 @@ final class SimDrive {
         //A placed vehicle sets off already moving at the speed planned for there, its engine just started, in neutral.
         Route.Pose start = route.getStart();
         double startYaw = start.yaw + setup.yawOffset;
-        SimVehicle vehicle = new SimVehicle(spec, kinematics, start.x + Math.cos(Math.toRadians(start.yaw)) * setup.sideOffset, start.z - Math.sin(Math.toRadians(start.yaw)) * setup.sideOffset, startYaw, route.placed ? profile.speeds[0] : 0);
+        SimVehicle vehicle = new SimVehicle(spec, kinematics, start.x + Math.cos(Math.toRadians(start.yaw)) * setup.sideOffset, start.z - Math.sin(Math.toRadians(start.yaw)) * setup.sideOffset, startYaw, placedMoving ? profile.speeds[0] : 0);
 
         Result result = new Result();
         result.plannedSeconds = getPlannedSeconds(profile);
         PoseChecker checker = setup.terrain != null ? new PoseChecker(new TerrainMap(setup.terrain, setup.medium), setup.shape) : null;
         ArrivalPlanner gaps = setup.player != null ? new ArrivalPlanner(new PoseChecker(new TerrainMap(setup.terrain != null ? setup.terrain : FakeTerrain.flat(1), setup.medium), setup.shape), new ArrivalPlanner.Settings(), setup.player, 0) : null;
         int groundY = start.y;
+        Towed towed = setup.trailer != null ? new Towed(setup, vehicle, start.y) : null;
         DriveControls driver = new DriveControls(plannedBraking);
         double sentRudder = DriveControls.getStartRudder(route, kinematics, vehicle.getSpeed());
         tracker.setRudder(sentRudder);
@@ -214,6 +223,9 @@ final class SimDrive {
             result.peakBraking = Math.max(result.peakBraking, (speed - vehicle.getSpeed()) / SimVehicle.TICK);
             int clippedBefore = result.clippedTicks;
             groundY = measure(result, vehicle, checker, gaps, groundY);
+            if (towed != null) {
+                towed.step(result, vehicle, clippedBefore);
+            }
             if (setup.trace != null && result.clippedTicks > clippedBefore) {
                 setup.trace.println(String.format("CLIP  %4d at %.2f, %.2f facing %.1f", ticks, vehicle.x, vehicle.z, vehicle.yaw));
             }
@@ -240,7 +252,11 @@ final class SimDrive {
         vehicle.parkingBrake = true;
         for (int roll = 0; roll < MAX_ROLL_TICKS && vehicle.getSpeed() > 0; ++roll) {
             vehicle.step(0, 0, 0);
+            int clippedBefore = result.clippedTicks;
             groundY = measure(result, vehicle, checker, gaps, groundY);
+            if (towed != null) {
+                towed.step(result, vehicle, clippedBefore);
+            }
         }
         result.rollOut = Math.hypot(vehicle.x - parkX, vehicle.z - parkZ);
         Route.Pose end = route.getEnd();
@@ -277,6 +293,47 @@ final class SimDrive {
             }
         }
         return groundY;
+    }
+
+    /**A trailer followed behind the vehicle, measured as the vehicle is.**/
+    private static final class Towed {
+        final Trailer.Follower follower;
+        final PoseChecker checker;
+        final ArrivalPlanner gaps;
+        final java.io.PrintStream trace;
+        int groundY;
+
+        Towed(Setup setup, SimVehicle vehicle, int groundY) {
+            Trailer trailer = setup.trailer;
+            this.groundY = groundY;
+            this.trace = setup.trace;
+            follower = trailer.follow(vehicle.x, vehicle.z, vehicle.yaw);
+            checker = setup.terrain != null ? new PoseChecker(new TerrainMap(setup.terrain, setup.medium), trailer.shape) : null;
+            gaps = setup.player != null ? new ArrivalPlanner(new PoseChecker(new TerrainMap(setup.terrain != null ? setup.terrain : FakeTerrain.flat(1), setup.medium), trailer.shape), new ArrivalPlanner.Settings(), setup.player, 0) : null;
+        }
+
+        /**
+         * Follows the vehicle where it's moved to, and notes how near the player the trailer is and whether it fits.  A
+         * tick the vehicle's already been counted clipping in, which it has if the count's past clippedBefore, isn't
+         * counted again.
+         */
+        void step(Result result, SimVehicle vehicle, int clippedBefore) {
+            follower.step(vehicle.x, vehicle.z, vehicle.yaw);
+            if (gaps != null) {
+                result.nearestToPlayer = Math.min(result.nearestToPlayer, gaps.getNearestDistance(follower.x, follower.z, follower.yaw));
+            }
+            if (checker != null) {
+                int y = checker.terrain.findSurface((int) Math.floor(follower.x), (int) Math.floor(follower.z), groundY, 1, 2, checker.shape.top - checker.shape.bottom);
+                if (y == TerrainMap.NO_SURFACE || !checker.canDrive(follower.x, y, follower.z, follower.yaw)) {
+                    result.clippedTicks = Math.max(result.clippedTicks, clippedBefore + 1);
+                    if (trace != null) {
+                        trace.println(String.format("CLIP  trailer at %.2f, %d, %.2f facing %.1f", follower.x, y, follower.z, follower.yaw));
+                    }
+                } else {
+                    groundY = y;
+                }
+            }
+        }
     }
 
     /**How long the speeds planned along the route take to drive, in seconds, not counting stops to change direction.**/

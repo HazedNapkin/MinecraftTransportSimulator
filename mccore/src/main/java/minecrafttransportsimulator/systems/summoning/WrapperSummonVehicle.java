@@ -290,6 +290,13 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
         return getTowedRiderID(vehicle, 0);
     }
 
+    @Override
+    public void disconnectTowed() {
+        for (int i = vehicle.towingConnections.size() - 1; i >= 0; --i) {
+            vehicle.disconnectTrailer(i);
+        }
+    }
+
     private static UUID getTowedRiderID(EntityVehicleF_Physics vehicle, int depth) {
         if (depth < MAX_CHAIN) {
             for (TowingConnection connection : vehicle.towingConnections) {

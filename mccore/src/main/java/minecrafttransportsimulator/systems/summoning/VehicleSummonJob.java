@@ -1713,6 +1713,11 @@ final class VehicleSummonJob {
             message(player, LanguageSystem.INTERACT_PHONE_NOROOMABOVE);
             return true;
         }
+        if (driveOnly && vehicle.getTowedCount() > 0) {
+            //Leave anything it's towing safely parked on the ground before taking off, as calls from afar do.
+            vehicle.disconnectTowed();
+            message(player, LanguageSystem.INTERACT_PHONE_TRAILERSLEFT);
+        }
         vehicle.startEngines(true);
         //A new call takes over from any earlier one that left it in the sky.
         vehicle.clearHold();

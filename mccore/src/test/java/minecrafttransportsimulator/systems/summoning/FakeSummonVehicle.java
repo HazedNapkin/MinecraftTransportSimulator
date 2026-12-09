@@ -531,6 +531,17 @@ final class FakeSummonVehicle implements ISummonVehicle {
         return trailer != null && hitched ? trailer.riderID : null;
     }
 
+    @Override
+    public void disconnectTowed() {
+        if (trailer != null && hitched) {
+            trailer.parkingBrake = true;
+            hitched = false;
+            trailer = null;
+            follower = null;
+            moreTowed = 0;
+        }
+    }
+
     /**Takes on everything a real vehicle saves, as it's spawned again from a save of the other.**/
     private void copyStateFrom(FakeSummonVehicle other) {
         kind = other.kind;

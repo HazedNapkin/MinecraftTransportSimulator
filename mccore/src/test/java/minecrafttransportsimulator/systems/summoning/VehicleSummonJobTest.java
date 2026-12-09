@@ -926,6 +926,28 @@ public class VehicleSummonJobTest {
     }
 
     @Test
+    public void nearbyAircraftTowingLeavesTrailerParkedOnGround() {
+        Call call = aircraft(NEAR, false);
+        FakeSummonVehicle.FakeTrailer towed = call.vehicle().hitch(SummonScenarios.vehicle("cartrailer").trailer);
+        double startX = towed.x;
+        double startZ = towed.z;
+        call.finish();
+        assertEquals("teleports", 0, call.world.teleports);
+        assertEquals("unhitched", 0, call.vehicle().getTowedCount());
+        assertTrue("trailer parked", towed.parkingBrake);
+        assertEquals("trailer stayed put", 0, Math.hypot(towed.x - startX, towed.z - startZ), 0.01);
+        boolean toldLeft = false;
+        for (LanguageSystem.LanguageEntry entry : call.player.messages) {
+            if (entry.key.equals(LanguageSystem.INTERACT_PHONE_TRAILERSLEFT.key)) {
+                toldLeft = true;
+                break;
+            }
+        }
+        assertTrue("told player trailer was left", toldLeft);
+        checkLanded(call);
+    }
+
+    @Test
     public void farAircraftFliesOverTowerOnTheWayIn() {
         //Halfway between where it's placed, the summon distance in front of the player, and the player.
         Call call = aircraft(groundWithTower(0, 16, 30), FAR);

@@ -104,6 +104,9 @@ interface ISummonVehicle extends IDrivenVehicle {
     /**Whoever is riding anywhere in whatever it tows, or null if no one is.**/
     UUID getTowedRiderID();
 
+    /**Unhitches everything this vehicle is towing and leaves each parked where it is.**/
+    void disconnectTowed();
+
     //Flying.  See FlightAutopilot.
 
     /**Flies it to the target at up to the speed, in blocks a tick, overriding its own flight.**/

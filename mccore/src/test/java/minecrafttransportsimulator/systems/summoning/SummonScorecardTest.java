@@ -13,9 +13,11 @@ import java.util.List;
 import java.util.Map;
 import org.junit.Test;
 
+import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
+import minecrafttransportsimulator.systems.navigation.SpeedProfile;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 
@@ -72,6 +74,7 @@ public class SummonScorecardTest {
         Scorecard scorecard = newScorecard();
         scorePlaces(scorecard);
         scoreStops(scorecard);
+        scoreFollows(scorecard);
         scoreFuzz(scorecard);
 
         File out = new File(System.getProperty("summon.scorecard.out", "build/summon-scorecard.tsv")).getAbsoluteFile();
@@ -218,6 +221,54 @@ public class SummonScorecardTest {
             poses.add(new Route.Pose(0.5, 0, 0.5 - back, 0, 0));
         }
         return new Route(Collections.unmodifiableList(poses), placed, new RouteGoal(0.5, 0, 0.5, 0, 8, 0));
+    }
+
+    /**
+     * Every vehicle placed to drive in on flat ground, whose player walks 15 blocks off to the side once it's a quarter
+     * of the way in, so it plans again, as the job does, from a little further along its route to where they are now,
+     * and drives on along the two joined.  Planning is scored as the plan to follow them, as that's what it costs.
+     */
+    private static void scoreFollows(Scorecard scorecard) {
+        SummonScenarios.Place place = SummonScenarios.places().get(0);
+        Point3D moved = place.player.copy().add(15, 0, 0);
+        for (SummonScenarios.Vehicle vehicle : SummonScenarios.vehicles()) {
+            String name = "follow/" + vehicle.name;
+            SummonScenarios.Plan first = SummonScenarios.plan(place, vehicle, Long.MAX_VALUE);
+            if (first.route == null) {
+                continue;
+            }
+            double[] distances = SpeedProfile.plan(first.route, vehicle.kinematics, new SpeedProfile.Settings(), 0).distances;
+            double length = distances[distances.length - 1];
+            double along = length / 4;
+            int start = VehicleSummonJob.getFollowStart(distances, along, length - along, SummonScenarios.getCruiseSpeed());
+            if (start < 0) {
+                continue;
+            }
+            SummonScenarios.Plan follow = SummonScenarios.planFollow(place, vehicle, first.route.poses.get(start), moved);
+            scorecard.put(name, "found", follow.route != null ? 1 : 0);
+            scorecard.put(name, "expansions", follow.planner.getSearchExpansions());
+            scorecard.put(name, "worldCalls", follow.counter.getWorldCalls());
+            scorecard.put(name, "raycasts", follow.counter.lines);
+            scorecard.put(name, "planMb", Math.round(follow.allocatedBytes / 104857.6) / 10D);
+            if (follow.route == null) {
+                continue;
+            }
+            //Driven from the start of the first route, placed moving, as far as where it sets off along the second.
+            Route joined = first.route.joinedTo(0, start, follow.route);
+            joined = new Route(joined.poses, true, joined.goal);
+            scorecard.put(name, "length", joined.getLength());
+            scorecard.put(name, "cusps", joined.getCusps().size());
+            SimDrive.Setup setup = new SimDrive.Setup();
+            setup.terrain = place.terrain;
+            setup.shape = vehicle.shape;
+            setup.player = moved;
+            SimDrive.Result drive = SimDrive.run(joined, vehicle.kinematics, vehicle.dynamics, setup);
+            scoreDrive(scorecard, name, drive);
+            scorecard.put(name, "clipped", drive.clippedTicks);
+            scorecard.put(name, "nearestToPlayer", drive.nearestToPlayer);
+            scorecard.put(name, "plannedGap", drive.plannedGap);
+            scorecard.put(name, "gapLost", Math.max(0, drive.plannedGap - drive.restGap));
+        }
     }
 
     /**The made-up places, scored together for each vehicle, as any one of them says little.**/

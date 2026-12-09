@@ -268,6 +268,29 @@ final class SummonScenarios {
     }
 
     /**
+     * Plans the way for a vehicle at the place, on its way in and at the pose on its route, to where its player has
+     * moved to, as the summon job does to follow them: from that pose, only driving forward, all at once.
+     */
+    static Plan planFollow(Place place, Vehicle vehicle, Route.Pose from, Point3D player) {
+        Plan plan = new Plan();
+        plan.settings = settings(place, vehicle);
+        plan.settings.allowReverse = false;
+        plan.settings.allowPivot = false;
+        plan.counter = new CountingTerrain(place.terrain);
+        long allocatedBefore = getAllocatedBytes();
+        long start = System.nanoTime();
+        plan.planner = new RoutePlanner(new PoseChecker(new TerrainMap(plan.counter), vehicle.shape), vehicle.kinematics, plan.settings, player, 0);
+        plan.planner.setStart(from.x, from.y, from.z, from.yaw);
+        plan.planner.finish();
+        plan.millis = (System.nanoTime() - start) / 1e6;
+        plan.slices = 1;
+        long allocatedAfter = getAllocatedBytes();
+        plan.allocatedBytes = allocatedBefore >= 0 && allocatedAfter >= 0 ? allocatedAfter - allocatedBefore : -1;
+        plan.route = plan.planner.getRoute();
+        return plan;
+    }
+
+    /**
      * How many of the gaps between the route's poses the vehicle doesn't fit somewhere in, checked every eighth of a
      * block.  Planning only checks it fits at the poses, half a block apart, so a corner of it can brush through a
      * block between two of them.  Between poses at different heights it may be at either, as the step could be anywhere.

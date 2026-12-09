@@ -378,6 +378,95 @@ public class VehicleSummonJobTest {
         call.checkSafe();
     }
 
+    //-----FOLLOWING THE CALLER-----
+
+    /**Runs a call until the vehicle's been driving in a few ticks.**/
+    private static void startDriving(Call call) {
+        call.runTo(Phase.DRIVE);
+        for (int i = 0; i < 10; ++i) {
+            call.tick();
+        }
+    }
+
+    @Test
+    public void callerSteppingAShortWayIsNotFollowed() {
+        Call call = openGround(FAR);
+        startDriving(call);
+        call.player.position.set(2.5, 0, 0.5);
+        call.finish();
+        assertEquals("plans to follow", 0, call.job.getFollows());
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+    }
+
+    @Test
+    public void callerWalkingOffIsFollowedWithoutStopping() {
+        Call call = openGround(FAR);
+        startDriving(call);
+        //They walk 15 blocks off to the side.
+        for (int i = 1; i <= 3; ++i) {
+            call.player.position.set(0.5 + 5 * i, 0, 0.5);
+            call.tick();
+        }
+        //It plans the way to them as it drives on, and never stops until it pulls up by them.
+        double[] slowest = { Double.MAX_VALUE };
+        call.runUntil(() -> {
+            if (call.distanceToPlayer() > ARRIVED_DISTANCE + 4) {
+                slowest[0] = Math.min(slowest[0], call.vehicle().getSpeed());
+            }
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertTrue("followed", call.job.getFollows() >= 1);
+        assertFalse("stopped to plan again", call.phasesSeen.contains(Phase.REPLAN));
+        assertTrue("slowed to " + slowest[0] + " on the way", slowest[0] > 0.5);
+        assertEquals("teleports", 1, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        assertTrue("on the player", nearestToPlayer(call) > PLAYER_RADIUS);
+        call.checkSafe();
+    }
+
+    @Test
+    public void callerWhoKeepsMovingIsFollowedOnlySoOften() {
+        Call call = openGround(FAR);
+        startDriving(call);
+        //They keep running round in a circle, 12 blocks across, a lap every 6 seconds.
+        long[] lastStart = { -1 };
+        int[] starts = { 0 };
+        int[] tick = { 0 };
+        call.runUntil(() -> {
+            double angle = 2 * Math.PI * ++tick[0] / 120;
+            call.player.position.set(0.5 + 6 * Math.sin(angle), 0, 0.5 + 6 * Math.cos(angle));
+            if (call.job.getFollows() > starts[0]) {
+                starts[0] = call.job.getFollows();
+                assertTrue("plans " + (call.world.time - lastStart[0]) + " ticks apart", lastStart[0] < 0 || call.world.time - lastStart[0] >= 40);
+                lastStart[0] = call.world.time;
+            }
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertTrue("followed", call.job.getFollows() >= 1);
+        assertTrue("planned " + call.job.getFollows() + " times", call.job.getFollows() <= VehicleSummonJob.MAX_FOLLOWS);
+        assertEquals("teleports", 1, call.world.teleports);
+        call.checkSafe();
+    }
+
+    @Test
+    public void followingCallerStopsWithTheCall() {
+        //Cut off while it's planning to follow them, it's parked as any other drive is.
+        Call call = openGround(FAR);
+        startDriving(call);
+        call.player.position.set(15.5, 0, 0.5);
+        assertTrue("planning to follow", call.runUntil(() -> call.job.isPlanningToFollow()));
+        call.budget = 0;
+        call.job.cancel();
+        call.tick();
+        assertTrue("finished", call.done);
+        call.checkSafe();
+    }
+
     //-----FLYING-----
 
     /**

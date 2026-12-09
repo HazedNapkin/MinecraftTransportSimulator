@@ -35,6 +35,18 @@ public final class Route {
         return poses.get(poses.size() - 1);
     }
 
+    /**
+     * This route from the pose at from as far as the pose at to, then on along next, which sets off from that pose: for
+     * changing where a vehicle's going partway along without stopping.  Next's first pose is taken as the one at to.
+     * The vehicle is already at the pose at from, so the route isn't placed.
+     */
+    public Route joinedTo(int from, int to, Route next) {
+        List<Pose> joined = new ArrayList<>(to - from + next.poses.size());
+        joined.addAll(poses.subList(from, to + 1));
+        joined.addAll(next.poses.subList(1, next.poses.size()));
+        return new Route(joined, false, next.goal);
+    }
+
     /**How far the route is to drive, across the ground, in blocks.**/
     public double getLength() {
         double length = 0;

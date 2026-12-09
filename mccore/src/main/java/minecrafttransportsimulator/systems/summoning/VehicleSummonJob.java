@@ -1,6 +1,7 @@
 package minecrafttransportsimulator.systems.summoning;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -103,6 +104,29 @@ final class VehicleSummonJob {
      */
     private static final double PLAYER_RADIUS = 0.3;
     private static final double PLAYER_HEIGHT = 1.8;
+    /**
+     * How often the drive checks whether the caller has walked off from where it's headed, in ticks, and how far they
+     * must have gone for it to plan again to where they are now, in blocks, or its arrival gap if that's more.
+     */
+    private static final int FOLLOW_CHECK_INTERVAL = 10;
+    static final double FOLLOW_MIN_MOVE = 4;
+    /**
+     * The least time between two plans to follow the caller, in ticks, and the most in one call, so a player who keeps
+     * moving can't keep the planner busy: each plan is a nearby vehicle's, 4 to 40 ms of searching.
+     */
+    private static final int FOLLOW_MIN_INTERVAL = 40;
+    static final int MAX_FOLLOWS = 6;
+    /**
+     * How far ahead along its route the vehicle sets off along a plan to follow the caller from: this many seconds at
+     * the speed it's going, in blocks, and never less than the least.  It drives on meanwhile, so it must still be short
+     * of there when the plan's done: that takes a few ticks at 10 ms of searching a tick.
+     */
+    static final double FOLLOW_LEAD_TIME = 1.5;
+    static final double FOLLOW_MIN_LEAD = 3;
+    /**How much of the route must be left past there for following the caller to be worth planning, in blocks.**/
+    static final double FOLLOW_MIN_LEFT = 8;
+    /**How far short of where the plan sets off from the vehicle must still be to join it on, in blocks.**/
+    private static final double FOLLOW_MIN_JOIN = 1;
     private static final int LANDING_RADIUS = 20;
     /**
      * Longest an aircraft may spend flying in before it's put on the ground in front of the player instead, in ticks.
@@ -239,6 +263,21 @@ final class VehicleSummonJob {
     private int replans;
     /**How long the current route may take to drive, in ticks.**/
     private int driveTimeout;
+    /**Where along the route the vehicle was last tick, in blocks from its start, the rudder input it was last set to, and whether it was waiting.**/
+    private double lastAlong;
+    private double lastRudder;
+    private boolean lastWaiting;
+
+    //Following the caller.
+    /**Plans the way to where the caller's moved to while the vehicle drives on, or null.**/
+    private RoutePlanner followPlanner;
+    /**The pose on the route the plan sets off from, and where the caller was, and the way they were looking, when it started.**/
+    private int followStart;
+    private Point3D followCenter;
+    private double followFrontAngle;
+    /**How many plans to follow the caller this call has started, and the world time the last one started at.**/
+    private int follows;
+    private long lastFollowTime;
 
     //Flying.
     /**Works out the height to fly at to clear everything on the way, a slice at a time, and where it's to be placed if it's placed.**/
@@ -401,6 +440,16 @@ final class VehicleSummonJob {
         return route;
     }
 
+    /**How many plans to follow the caller this call has started, for tests.**/
+    int getFollows() {
+        return follows;
+    }
+
+    /**True while a plan to follow the caller is being worked out, for tests.**/
+    boolean isPlanningToFollow() {
+        return followPlanner != null;
+    }
+
     /**True while the summon flight is flying the aircraft in, or holding it while we find it somewhere to go after timing out.**/
     private boolean isFlying() {
         return phase == Phase.CLIMB || phase == Phase.FLY_TO_PLAYER || phase == Phase.FIND_LANDING || phase == Phase.FLY_TO_LANDING || phase == Phase.DESCEND || (phase == Phase.FIND_SPOT && spotPurpose == SpotPurpose.FLIGHT_TIMEOUT);
@@ -410,6 +459,8 @@ final class VehicleSummonJob {
         this.phase = phase;
         this.phaseTicks = 0;
         this.flightProgressTicks = 0;
+        //A plan to follow the caller is only for the route being driven.
+        this.followPlanner = null;
     }
 
     //-----FINDING THE VEHICLE-----
@@ -574,15 +625,7 @@ final class VehicleSummonJob {
      */
     private boolean startPlanner(boolean fromHere) {
         TerrainMap terrain = new TerrainMap(world.getTerrain());
-        RoutePlanner.Settings settings = new RoutePlanner.Settings();
-        settings.summonDistance = getSummonDistance();
-        settings.cruiseSpeed = getCruiseSpeed();
-        settings.turnRadius = getTurnRadius();
-        settings.allowReverse = REVERSE_ENABLED && vehicle.canReverse();
-        settings.allowPivot = PIVOT_ENABLED && vehicle.canPivot();
-        settings.pivotRate = PIVOT_RATE;
-        setArrival(settings.arrival);
-        planner = new RoutePlanner(new PoseChecker(terrain, shape), kinematics, settings, planCenter, Math.toDegrees(frontAngle));
+        planner = newPlanner(terrain, planCenter, frontAngle, true);
         if (fromHere) {
             Point3D position = vehicle.getPosition();
             int x = (int) Math.floor(position.x);
@@ -596,6 +639,23 @@ final class VehicleSummonJob {
         }
         setPhase(Phase.PLAN_GROUND);
         return true;
+    }
+
+    /**
+     * A planner for the drive in to the center, with the player there looking along the angle, on the terrain.  If
+     * mayStop isn't set it only plans driving forward, as for a vehicle that's on its way and shouldn't stop to back up
+     * or turn on the spot.
+     */
+    private RoutePlanner newPlanner(TerrainMap terrain, Point3D center, double lookAngle, boolean mayStop) {
+        RoutePlanner.Settings settings = new RoutePlanner.Settings();
+        settings.summonDistance = getSummonDistance();
+        settings.cruiseSpeed = getCruiseSpeed();
+        settings.turnRadius = getTurnRadius();
+        settings.allowReverse = mayStop && REVERSE_ENABLED && vehicle.canReverse();
+        settings.allowPivot = mayStop && PIVOT_ENABLED && vehicle.canPivot();
+        settings.pivotRate = PIVOT_RATE;
+        setArrival(settings.arrival);
+        return new RoutePlanner(new PoseChecker(terrain, shape), kinematics, settings, center, Math.toDegrees(lookAngle));
     }
 
     /**Sets the arrival settings to pull up the way the vehicle says: which side to the player, how far off, lined up how.**/
@@ -791,7 +851,7 @@ final class VehicleSummonJob {
     private void startRoute(ISummonPlayer player, Route newRoute, LanguageEntry startMessage) {
         route = newRoute;
         planRouteSpeeds();
-        planMarkers = getPlanMarkers();
+        planMarkers = getPlanMarkers(planner);
         planner = null;
         if (route.placed) {
             Route.Pose start = route.getStart();
@@ -831,9 +891,9 @@ final class VehicleSummonJob {
 
     /**
      * Markers showing the plan, if summon debugging is on: the route, where it sets off and pulls up, the other places
-     * it could have pulled up, and the places the planner aimed to set off from.  Null if debugging is off.
+     * it could have pulled up, and the places the planner that found it aimed to set off from.  Null if debugging is off.
      */
-    private List<VehicleSummonDebug.Marker> getPlanMarkers() {
+    private List<VehicleSummonDebug.Marker> getPlanMarkers(RoutePlanner planner) {
         if (!world.isDebugEnabled()) {
             return null;
         }
@@ -911,19 +971,27 @@ final class VehicleSummonJob {
         lastProgressPosition = vehicle.getPosition().copy();
         directionChangeTick = 0;
         driveTimeout = getDriveTimeout();
-        PathTracker.Settings settings = new PathTracker.Settings();
-        settings.braking = BRAKING;
-        tracker = new PathTracker(route, profile, kinematics, settings);
+        lastAlong = 0;
+        lastWaiting = false;
         //Turn the wheel for the curve it sets off on, which a vehicle can do standing, and one placed is placed doing.
         double startRudder = DriveControls.getStartRudder(route, kinematics, getSpeed());
         vehicle.setRudder(startRudder);
-        tracker.setRudder(startRudder);
+        startTracking(startRudder);
         driver = new DriveControls(BRAKING);
-        giveWay = new GiveWay(new GiveWay.Settings());
         //Mark it as driven, so it's parked if this call goes without letting go, and have MTS change gear up and down
         //as it goes, as it does for automatic gearboxes, or it'd stay in first.
         vehicle.beginDriving();
         driveReport = world.isDebugEnabled() ? new SummonDriveReport(route, profile, getCruiseSpeed(), profile.speeds[0]) : null;
+    }
+
+    /**Starts steering along the current route, from the rudder input the vehicle has, and looking out along it afresh.**/
+    private void startTracking(double rudder) {
+        PathTracker.Settings settings = new PathTracker.Settings();
+        settings.braking = BRAKING;
+        tracker = new PathTracker(route, profile, kinematics, settings);
+        tracker.setRudder(rudder);
+        lastRudder = rudder;
+        giveWay = new GiveWay(new GiveWay.Settings());
     }
 
     /**
@@ -945,13 +1013,18 @@ final class VehicleSummonJob {
 
         Point3D position = vehicle.getPosition();
         double speed = getSpeed();
+        if (followPlanner != null) {
+            stepFollow();
+        }
         PathTracker.Command command = tracker.update(position.x, position.z, vehicle.getYaw(), speed);
+        lastAlong = command.along;
         if (driveReport != null) {
             driveReport.record(command, speed);
         }
         //Get into gear for the way it's going, then steer and keep to the planned speed: see DriveControls.
         boolean shifting = !command.pivot && vehicle.shiftFor(command.reverse, speed);
         GiveWay.State way = giveWayToPlayer(player, command, speed);
+        lastWaiting = way == GiveWay.State.WAITING;
         if (way == GiveWay.State.GAVE_UP) {
             reportDrive(player, "player in the way", command, speed);
             park();
@@ -983,6 +1056,7 @@ final class VehicleSummonJob {
             return pivot(player, position, controls);
         }
         applyControls(controls);
+        startFollowIfMoved(player, command, speed);
         return checkProgress(player, position);
     }
 
@@ -991,6 +1065,7 @@ final class VehicleSummonJob {
         if (controls.straightened) {
             tracker.setRudder(0);
         }
+        lastRudder = controls.rudder;
         vehicle.setRudder(controls.rudder);
         vehicle.setThrottle(controls.throttle);
         vehicle.setBrake(controls.brake);
@@ -1025,6 +1100,82 @@ final class VehicleSummonJob {
             }
         }
         return false;
+    }
+
+    /**
+     * Starts planning the way to where the caller is now if they've walked off from where the vehicle's headed, every
+     * so often, while it's driving forward, not waiting and with a fair way still to go.  It plans from a little further
+     * along the route, so it keeps driving meanwhile: see {@link #stepFollow}.  Only so many plans, so far apart.
+     */
+    private void startFollowIfMoved(ISummonPlayer player, PathTracker.Command command, double speed) {
+        if (followPlanner != null || phaseTicks % FOLLOW_CHECK_INTERVAL != 0 || follows >= MAX_FOLLOWS || command.reverse || (follows > 0 && world.getTime() - lastFollowTime < FOLLOW_MIN_INTERVAL)) {
+            return;
+        }
+        Point3D playerPosition = player.getPosition();
+        double gap = vehicle.getArrivalGap() > 0 ? vehicle.getArrivalGap() : new ArrivalPlanner.Settings().gap;
+        if (horizontalDistance(playerPosition, planCenter) < Math.max(FOLLOW_MIN_MOVE, gap)) {
+            return;
+        }
+        int start = getFollowStart(profile.distances, command.along, command.legRemaining, speed);
+        if (start < 0) {
+            return;
+        }
+        Route.Pose pose = route.poses.get(start);
+        followStart = start;
+        followCenter = playerPosition.copy();
+        followFrontAngle = getLookAngle(player);
+        followPlanner = newPlanner(new TerrainMap(world.getTerrain()), followCenter, followFrontAngle, false);
+        followPlanner.setStart(pose.x, pose.y, pose.z, pose.yaw);
+        ++follows;
+        lastFollowTime = world.getTime();
+    }
+
+    /**
+     * Where a vehicle the distance along a route, going at the speed in m/s, sets off along a plan to follow the caller
+     * from: the index of the first pose {@link #FOLLOW_LEAD_TIME} ahead of it, or -1 if that's past where it next stops,
+     * or leaves too little of the route to be worth it.  The distances are how far along the route each pose is, as
+     * {@link SpeedProfile#distances}, and legRemaining how far it is to where it next stops.
+     */
+    static int getFollowStart(double[] distances, double along, double legRemaining, double speed) {
+        double lead = Math.max(FOLLOW_MIN_LEAD, speed * FOLLOW_LEAD_TIME);
+        if (lead >= legRemaining || distances[distances.length - 1] - (along + lead) < FOLLOW_MIN_LEFT) {
+            return -1;
+        }
+        int index = Arrays.binarySearch(distances, along + lead);
+        index = index >= 0 ? index : -index - 1;
+        return index < distances.length - 1 ? index : -1;
+    }
+
+    /**
+     * Carries on planning the way to where the caller's walked to, and once it's done, joins it on to the route where it
+     * sets off, and drives on along that without stopping.  If there's no way, or the vehicle's got there or is waiting
+     * for something in its way meanwhile, it drives on as it was.
+     */
+    private void stepFollow() {
+        if (!followPlanner.step(tickTime)) {
+            return;
+        }
+        RoutePlanner found = followPlanner;
+        followPlanner = null;
+        Route next = found.getRoute();
+        if (next == null || next.poses.size() < 2 || lastWaiting || profile.distances[followStart] < lastAlong + FOLLOW_MIN_JOIN) {
+            return;
+        }
+        //Join it on from the pose it's at or just past.
+        int from = Arrays.binarySearch(profile.distances, lastAlong);
+        from = from >= 0 ? from : Math.max(0, -from - 2);
+        route = route.joinedTo(from, followStart, next);
+        planCenter = followCenter;
+        frontAngle = followFrontAngle;
+        planRouteSpeeds();
+        planMarkers = getPlanMarkers(found);
+        startTracking(lastRudder);
+        lastAlong = 0;
+        //It has the new route's time to drive it in from here.
+        driveTimeout = phaseTicks + getDriveTimeout();
+        if (driveReport != null) {
+            driveReport = new SummonDriveReport(route, profile, getCruiseSpeed(), profile.speeds[0]);
+        }
     }
 
     /**

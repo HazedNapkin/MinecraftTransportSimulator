@@ -196,6 +196,13 @@ final class SummonScenarios {
         //A kerb a block high 12 out all round the player, with one gap on the +X side, for a car that climbs it and one that can't.
         places.add(new Place("kerbyard", FakeTerrain.flat(80).fill(-12, 0, -12, 12, 0, -12).fill(-12, 0, 12, 12, 0, 12).fill(-12, 0, -12, -12, 0, 12).fill(12, 0, -12, 12, 0, -4).fill(12, 0, 4, 12, 0, 12), 0, true).only("car", "lowcar"));
 
+        //Water, for boats, amphibious vehicles, and a car that has to stay on land: the player on the shore of a lake 5
+        //blocks from its edge, on the bank of a river 3 blocks from it, at the end of a jetty in a harbour, and on an island.
+        places.add(new Place("lakeshore", lakeShore(), 0, true).only("boat", "amphib", "car"));
+        places.add(new Place("river", river(), 0, false).only("boat", "amphib", "car"));
+        places.add(new Place("harbour", harbour(), 0, false).only("boat", "amphib"));
+        places.add(new Place("island", island(), 0, false).only("boat", "amphib"));
+
         //Vehicles already nearby: in the open, nosed into an alley, in a street too narrow to turn round in, and out in
         //the open coming to a player at the end of a short passage.
         places.add(new Place("open", FakeTerrain.flat(80), 0, true).from(new Route.Pose(-14.5, 0, 16.5, 90, 0), "car", "bus", "tank"));
@@ -225,6 +232,36 @@ final class SummonScenarios {
      */
     static FakeTerrain slabBridge() {
         return new FakeTerrain().fill(-10, -1, -10, 10, -1, 4).fillPartial(-3, 0, 5, 3, 0, 12, 8).fill(-80, -1, 13, 80, -1, 80);
+    }
+
+    /**Flat ground with a lake 3 deep from x = 6 on, its top level with the ground.**/
+    static FakeTerrain lakeShore() {
+        return FakeTerrain.flat(80).fillWater(6, -3, -80, 80, -1, 80);
+    }
+
+    /**
+     * A river 12 wide along Z from x = 4, its top a block below its banks, with a tree every 6 blocks along the far bank
+     * and a wall 2 high along the near bank from z = 8 on, leaving the bank by the player open.
+     */
+    static FakeTerrain river() {
+        FakeTerrain terrain = FakeTerrain.flat(80).clear(4, -1, -80, 15, -1, 80).fillWater(4, -4, -80, 15, -2, 80).fill(2, 0, 8, 2, 1, 80);
+        for (int z = -78; z <= 78; z += 6) {
+            terrain.fill(17, 0, z, 17, 4, z);
+        }
+        return terrain;
+    }
+
+    /**
+     * A harbour: the sea from z = -12 on, with a jetty 3 wide at ground level running out along +Z to the player at
+     * its end, at the origin, and a harbour wall 3 high along x = 12 from the shore to 12 blocks past them.
+     */
+    static FakeTerrain harbour() {
+        return FakeTerrain.flat(80).fillWater(-80, -3, -12, 80, -1, 80).fill(-1, -1, -12, 1, -1, 1).fill(12, -1, -12, 12, 2, 12);
+    }
+
+    /**An island 21 blocks across round the origin, in a lake that reaches as far as the place.**/
+    static FakeTerrain island() {
+        return FakeTerrain.flat(80).fillWater(-80, -3, -80, 80, -1, -11).fillWater(-80, -3, 11, 80, -1, 80).fillWater(-80, -3, -10, -11, -1, 10).fillWater(11, -3, -10, 80, -1, 10);
     }
 
     /**

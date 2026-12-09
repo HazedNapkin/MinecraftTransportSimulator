@@ -75,7 +75,7 @@ final class VehicleSummonJob {
      * and a little for each box in the water, which is weaker than wheels, so it plans to start stopping sooner, until
      * what the drives learn of how it really stops takes over, as for any vehicle.
      */
-    static final double BRAKING_ON_WATER = 1.5;
+    static final double BRAKING_ON_WATER = 1.0;
     /**
      * If set, a vehicle placed to drive in is placed already moving at the speed planned for where it sets off, so it
      * rolls in rather than pulling away from a standstill.

@@ -271,6 +271,14 @@ The design:
 
 Steps, each one commit: (1) `Medium`, water surfaces in `TerrainMap` and `PoseChecker`, and `IDrivenVehicle.getMedium` from MTS's parts; (2) `ShoreFinder` and the shore stage in `RoutePlanner`; (3) the job: medium everywhere it plans, no-water message, boat braking; (4) the places (lake shore, river, harbour with a jetty, island) and the boat and amphibious test vehicles in `SummonScenarios`, job tests, and the baseline's new rows.
 
+**Done (2026-12-10), unverified in game.** As designed, with these differences:
+- The shore stage is `summoning/ArrivalSearch`, which both `RoutePlanner` and the job's spot search (no room, stuck) use, so a boat's fallback spot is looked for round a shore too. If the player has gone somewhere with no water near by the time a spot is looked for, the boat is parked where it is with `INTERACT_PHONE_NOWATER`.
+- A water surface also needs nothing solid or low-topped in the block on it, as a hull doesn't roll over a slab as wheels do.
+- The first drive of a kind of boat plans braking at 1 m/s², not 1.5: with the stand-in boat, 1.5 left it parking at about 2 m/s at the lake shore and river; at 1 it parks at 0.6 to 1.2 m/s, about a second slower.
+- `VehicleKinematics.of` takes a boat out of the water's wheelbase as MTS would on it (propellers and ground devices), as `getTurningWheelbase` only counts propellers in the water.
+
+The scorecard has new places `lakeshore` (boat, amphib, car), `river` (the same), `harbour` (a jetty, boat and amphib) and `island` (boat and amphib); every one finds a route and arrives, none clips, and the car never leaves land. Boats plan for 7,500 to 26,000 world calls, as cars do; an amphibious vehicle costs up to 38,000, as there's more it can drive on. Tested in `ShoreFinderTest`, `TerrainMapTest`, `PoseCheckerTest`, `RoutePlannerTest` and `VehicleSummonJobTest` (a boat from afar and nearby, no water near the player from afar and nearby, an amphibious vehicle crossing to an island, cancelling a boat). In game, nothing is checked: the real `getMedium` and wheelbase, where a real boat floats when placed (`groundOffset` from its lowest box or pontoon), and how its real braking and turning compare with the stand-ins.
+
 ---
 
 ## Phase 7: Flight

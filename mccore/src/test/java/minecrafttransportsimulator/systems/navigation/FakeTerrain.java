@@ -49,12 +49,29 @@ public final class FakeTerrain implements ITerrainQuery {
         return terrain;
     }
 
-    /**Fills the box of blocks, corners included.**/
+    /**Fills the box of blocks, corners included, in place of any water there.**/
     public FakeTerrain fill(int x1, int y1, int z1, int x2, int y2, int z2) {
         for (int x = Math.min(x1, x2); x <= Math.max(x1, x2); ++x) {
             for (int y = Math.min(y1, y2); y <= Math.max(y1, y2); ++y) {
                 for (int z = Math.min(z1, z2); z <= Math.max(z1, z2); ++z) {
-                    solid.set(indexToSet(x, y, z));
+                    int index = indexToSet(x, y, z);
+                    solid.set(index);
+                    liquid.clear(index);
+                }
+            }
+        }
+        return this;
+    }
+
+    /**Empties the box, corners included, of whatever was there.**/
+    public FakeTerrain clear(int x1, int y1, int z1, int x2, int y2, int z2) {
+        for (int x = Math.min(x1, x2); x <= Math.max(x1, x2); ++x) {
+            for (int y = Math.min(y1, y2); y <= Math.max(y1, y2); ++y) {
+                for (int z = Math.min(z1, z2); z <= Math.max(z1, z2); ++z) {
+                    int index = indexToSet(x, y, z);
+                    solid.clear(index);
+                    liquid.clear(index);
+                    partialTops.put(index, 0);
                 }
             }
         }
@@ -74,6 +91,7 @@ public final class FakeTerrain implements ITerrainQuery {
                 for (int z = Math.min(z1, z2); z <= Math.max(z1, z2); ++z) {
                     int index = indexToSet(x, y, z);
                     solid.clear(index);
+                    liquid.clear(index);
                     partialTops.put(index, sixteenths);
                 }
             }

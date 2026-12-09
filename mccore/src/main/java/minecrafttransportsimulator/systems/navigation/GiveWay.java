@@ -133,7 +133,42 @@ public final class GiveWay {
             Route.Pose pose = poses.get(i);
             double dx = x - pose.x;
             double dz = z - pose.z;
-            if (dx * dx + dz * dz < reach * reach && touches(shape, pose, x, z, halfX, halfZ, minY, maxY, margin)) {
+            if (dx * dx + dz * dz < reach * reach && touches(shape, pose.x, pose.y, pose.z, pose.yaw, x, z, halfX, halfZ, minY, maxY, margin)) {
+                return Math.max(along, distances[i]);
+            }
+        }
+        return -1;
+    }
+
+    /**Like {@link #findBlocked(Route, double[], VehicleShape, double, double, double, double, double, double, double)}, but following a towed trailer along the route ahead.**/
+    public static double findBlocked(Route route, double[] distances, Trailer trailer, double along, double lookahead, double x, double y, double z, double radius, double height) {
+        return findBlocked(route, distances, trailer, along, lookahead, x, y, z, x, y + height, z, radius);
+    }
+
+    /**Like {@link #findBlocked(Route, double[], VehicleShape, double, double, double, double, double, double, double, double, double)}, but following a towed trailer along the route ahead so things where it cuts a corner are waited for too.**/
+    public static double findBlocked(Route route, double[] distances, Trailer trailer, double along, double lookahead, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double margin) {
+        List<Route.Pose> poses = route.poses;
+        int i = Arrays.binarySearch(distances, along);
+        i = i >= 0 ? i : Math.max(0, -i - 2);
+        if (i >= poses.size()) {
+            return -1;
+        }
+        double x = (minX + maxX) / 2;
+        double z = (minZ + maxZ) / 2;
+        double halfX = (maxX - minX) / 2;
+        double halfZ = (maxZ - minZ) / 2;
+        double end = along + lookahead;
+        double reach = trailer.shape.radius() + Math.hypot(halfX, halfZ) + margin;
+        Route.Pose first = poses.get(i);
+        Trailer.Follower follower = trailer.follow(first.x, first.z, first.yaw);
+        for (int start = i; i < poses.size() && distances[i] <= end; ++i) {
+            Route.Pose pose = poses.get(i);
+            if (i > start) {
+                follower.step(pose.x, pose.z, pose.yaw);
+            }
+            double dx = x - follower.x;
+            double dz = z - follower.z;
+            if (dx * dx + dz * dz < reach * reach && touches(trailer.shape, follower.x, pose.y, follower.z, follower.yaw, x, z, halfX, halfZ, minY, maxY, margin)) {
                 return Math.max(along, distances[i]);
             }
         }
@@ -144,16 +179,16 @@ public final class GiveWay {
      * True if the vehicle of the shape at the pose comes within margin, across the ground, of the box centered on x, z,
      * halfX and halfZ across, from minY up to maxY.
      */
-    private static boolean touches(VehicleShape shape, Route.Pose pose, double x, double z, double halfX, double halfZ, double minY, double maxY, double margin) {
-        double sin = Math.sin(Math.toRadians(pose.yaw));
-        double cos = Math.cos(Math.toRadians(pose.yaw));
+    private static boolean touches(VehicleShape shape, double px, int py, double pz, double pyaw, double x, double z, double halfX, double halfZ, double minY, double maxY, double margin) {
+        double sin = Math.sin(Math.toRadians(pyaw));
+        double cos = Math.cos(Math.toRadians(pyaw));
         for (ShapeBox box : shape.boxes) {
-            if (minY >= pose.y + box.high || maxY <= pose.y + box.low) {
+            if (minY >= py + box.high || maxY <= py + box.low) {
                 continue;
             }
             //Boxes stay square to the world as the vehicle turns, only their centers move.
-            double centerX = pose.x + box.x * cos + box.z * sin;
-            double centerZ = pose.z - box.x * sin + box.z * cos;
+            double centerX = px + box.x * cos + box.z * sin;
+            double centerZ = pz - box.x * sin + box.z * cos;
             double outX = Math.max(0, Math.abs(x - centerX) - box.radius - halfX);
             double outZ = Math.max(0, Math.abs(z - centerZ) - box.radius - halfZ);
             if (outX * outX + outZ * outZ < margin * margin) {

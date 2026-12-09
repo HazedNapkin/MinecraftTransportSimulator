@@ -1534,6 +1534,12 @@ final class VehicleSummonJob {
             lookahead = giveWay.getLookahead(driver.getStoppingDistance(speed));
             Point3D playerPosition = player.getPosition();
             blockedAt = GiveWay.findBlocked(route, profile.distances, shape, command.along, lookahead, playerPosition.x, playerPosition.y, playerPosition.z, PLAYER_RADIUS, PLAYER_HEIGHT);
+            if (trailer != null) {
+                double trailerAt = GiveWay.findBlocked(route, profile.distances, trailer, command.along, lookahead, playerPosition.x, playerPosition.y, playerPosition.z, PLAYER_RADIUS, PLAYER_HEIGHT);
+                if (trailerAt >= 0 && (blockedAt < 0 || trailerAt < blockedAt)) {
+                    blockedAt = trailerAt;
+                }
+            }
         }
         return giveWay.update(blockedAt, command.along, lookahead);
     }
@@ -1555,6 +1561,12 @@ final class VehicleSummonJob {
                 double at = GiveWay.findBlocked(route, profile.distances, shape, command.along, lookahead, box[0], box[1], box[2], box[3], box[4], box[5], OBSTACLE_MARGIN);
                 if (at >= 0 && (blockedAt < 0 || at < blockedAt)) {
                     blockedAt = at;
+                }
+                if (trailer != null) {
+                    double trailerAt = GiveWay.findBlocked(route, profile.distances, trailer, command.along, lookahead, box[0], box[1], box[2], box[3], box[4], box[5], OBSTACLE_MARGIN);
+                    if (trailerAt >= 0 && (blockedAt < 0 || trailerAt < blockedAt)) {
+                        blockedAt = trailerAt;
+                    }
                 }
             }
         }
@@ -1584,8 +1596,8 @@ final class VehicleSummonJob {
             obstacles.clear();
             return;
         }
-        double reach = shape.radius() + OBSTACLE_MARGIN;
-        world.getObstaclesWithin(new Point3D(minX - reach, minY, minZ - reach), new Point3D(maxX + reach, maxY + shape.top - shape.bottom, maxZ + reach), player.getID(), vehicle, obstacles);
+        double reach = placeShape.radius() + OBSTACLE_MARGIN;
+        world.getObstaclesWithin(new Point3D(minX - reach, minY, minZ - reach), new Point3D(maxX + reach, maxY + placeShape.top - placeShape.bottom, maxZ + reach), player.getID(), vehicle, obstacles);
     }
 
     /**

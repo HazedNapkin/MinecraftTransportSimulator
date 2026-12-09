@@ -1,6 +1,7 @@
 package minecrafttransportsimulator.systems.navigation;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -87,5 +88,31 @@ public class GiveWayTest {
         assertEquals(GiveWay.State.GAVE_UP, state);
         assertEquals(settings.maxWaitTicks + 1, giveWay.getWaitedTicks());
         assertEquals(GiveWay.State.GAVE_UP, giveWay.update(-1, 0, 10));
+    }
+
+    @Test
+    public void findsWhatsInATrailersWayOnACorner() {
+        //A 90-degree left turn at radius 8: the car clears a point inside the turn, but a trailer behind it cuts in and hits it.
+        Route turn = PathSmootherTest.route(new double[] { 6, 0 }, new double[] { Math.PI * 4, 1.0 / 8 }, new double[] { 6, 0 });
+        double[] distances = getDistances(turn);
+        Trailer trailer = new Trailer(CAR, 0, -2, 0, 3, false, 0);
+        //Find a point on the inside of the turn that the trailer sweeps over while the towing car stays clear of it.
+        Trailer.Follower follower = trailer.follow(turn.getStart().x, turn.getStart().z, turn.getStart().yaw);
+        double hitX = 0;
+        double hitZ = 0;
+        boolean foundSpot = false;
+        for (int i = 1; i < turn.poses.size(); ++i) {
+            Route.Pose pose = turn.poses.get(i);
+            follower.step(pose.x, pose.z, pose.yaw);
+            if (GiveWay.findBlocked(turn, distances, CAR, 0, distances[distances.length - 1], follower.x, 0, follower.z, RADIUS, HEIGHT) < 0) {
+                hitX = follower.x;
+                hitZ = follower.z;
+                foundSpot = true;
+                break;
+            }
+        }
+        assertTrue("found a point where only the trailer cuts in", foundSpot);
+        double trailerBlocked = GiveWay.findBlocked(turn, distances, trailer, 0, distances[distances.length - 1], hitX, 0, hitZ, RADIUS, HEIGHT);
+        assertTrue("trailer detected obstacle inside corner: " + trailerBlocked, trailerBlocked >= 0);
     }
 }

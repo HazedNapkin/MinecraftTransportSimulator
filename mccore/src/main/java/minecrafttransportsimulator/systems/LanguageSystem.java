@@ -477,6 +477,11 @@ public class LanguageSystem {
     public static final LanguageEntry INTERACT_PHONE_BLOCKED = new LanguageEntry("interact.phone.blocked", "%s waited for you to get out of its way, then stopped where it was.");
     public static final LanguageEntry INTERACT_PHONE_NOROOMABOVE = new LanguageEntry("interact.phone.noroomabove", "%s has something above it, so it can't take off to come to you.");
     public static final LanguageEntry INTERACT_PHONE_FLIGHTSTOPPED = new LanguageEntry("interact.phone.flightstopped", "%s couldn't reach you in time, so it's stopped where it got to.");
+    public static final LanguageEntry INTERACT_PHONE_OTHERCALLER = new LanguageEntry("interact.phone.othercaller", "Someone else has called or stopped %s, so your call to it has ended.");
+    public static final LanguageEntry INTERACT_PHONE_DISABLED = new LanguageEntry("interact.phone.disabled", "Calling vehicles is turned off on this server.");
+    public static final LanguageEntry INTERACT_PHONE_COOLDOWN = new LanguageEntry("interact.phone.cooldown", "Wait %s more seconds before calling another vehicle.");
+    public static final LanguageEntry INTERACT_PHONE_TOOFAR = new LanguageEntry("interact.phone.toofar", "%s is too far away to call.");
+    public static final LanguageEntry INTERACT_PHONE_OTHERDIMENSION = new LanguageEntry("interact.phone.otherdimension", "%s is in another dimension.  Go there to call it.");
 
     public static final LanguageEntry INTERACT_TRAILER_CONNECTED = new LanguageEntry("interact.trailer.connected", "Trailer connected.");
     public static final LanguageEntry INTERACT_TRAILER_DISCONNECTED = new LanguageEntry("interact.trailer.disconnected", "Trailer disconnected.");

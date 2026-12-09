@@ -2,6 +2,7 @@ package minecrafttransportsimulator.systems.summoning;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.EnumSet;
@@ -880,5 +881,76 @@ public class VehicleSummonJobTest {
         assertFalse("still driven", vehicle.isMarkedDriving());
         assertEquals(0, vehicle.throttle, 0);
         assertTrue("parking brake", vehicle.hasParkingBrake());
+    }
+    //-----SERVER LIMITS-----
+
+    @Test
+    public void vehicleBeyondTheCallLimitIsRefused() {
+        Call call = openGround(FAR);
+        call.world.maxCallDistance = FAR / 2;
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_TOOFAR);
+        assertEquals("teleports", 0, call.world.teleports);
+        assertEquals("vehicles", 1, call.world.count(call.vehicleID));
+    }
+
+    @Test
+    public void unloadedVehicleBeyondTheCallLimitIsRefusedWithoutLoadingIt() {
+        FakeSummonWorld world = new FakeSummonWorld(FakeTerrain.flat(150));
+        world.maxCallDistance = FAR / 2;
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        FakeSummonVehicle vehicle = world.addUnloadedVehicle(car(), FAR + 0.5, 0.5, 0);
+        Call call = new Call(world, player, vehicle);
+        call.finish();
+        assertEquals("messages", 1, player.messages.size());
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_TOOFAR);
+        assertNull("loaded it", world.getLoadedVehicle(vehicle.phoneID));
+    }
+
+    @Test
+    public void vehicleWithinTheCallLimitComes() {
+        Call call = openGround(FAR);
+        call.world.maxCallDistance = FAR * 2;
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+    }
+    //-----IN ANOTHER DIMENSION-----
+
+    /**A call to a vehicle that isn't in the player's world, and that the world knows nothing of.**/
+    private static Call goneFromThisWorld() {
+        Call call = openGround(FAR);
+        call.vehicle().valid = false;
+        call.world.forgetPosition(call.vehicleID);
+        return call;
+    }
+
+    @Test
+    public void vehicleNowhereIsNotFound() {
+        Call call = goneFromThisWorld();
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_NOTFOUND);
+    }
+
+    @Test
+    public void vehicleInAnotherDimensionSaysSo() {
+        Call call = goneFromThisWorld();
+        call.world.inOtherWorld.add(call.vehicleID);
+        call.finish();
+        assertEquals("messages", 1, call.player.messages.size());
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_OTHERDIMENSION);
+    }
+
+    @Test
+    public void vehicleLastSeenHereButNowInAnotherDimensionSaysSo() {
+        FakeSummonWorld world = new FakeSummonWorld(FakeTerrain.flat(150));
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        FakeSummonVehicle vehicle = world.addUnloadedVehicle(car(), FAR + 0.5, 0.5, 0);
+        vehicle.valid = false;
+        world.inOtherWorld.add(vehicle.phoneID);
+        Call call = new Call(world, player, vehicle);
+        call.finish();
+        assertEquals(LanguageSystem.INTERACT_PHONE_CALLING.key, player.messages.get(0).key);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_OTHERDIMENSION);
+        assertNull("still looked for here", world.getLastPosition(vehicle.phoneID));
     }
 }

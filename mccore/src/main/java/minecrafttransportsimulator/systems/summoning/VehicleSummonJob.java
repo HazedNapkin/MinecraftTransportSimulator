@@ -184,8 +184,8 @@ final class VehicleSummonJob {
 
     final UUID vehicleID;
     final ISummonWorld world;
-    private final UUID playerID;
-    private final String name;
+    final UUID playerID;
+    final String name;
     private Phase phase = Phase.LOCATE;
     private int phaseTicks;
     /**How long this tick's searches may take, in nanoseconds, as shared out by {@link VehicleSummonManager}.**/
@@ -420,15 +420,21 @@ final class VehicleSummonJob {
             if (forcedChunk == null) {
                 Point3D lastPosition = world.getLastPosition(vehicleID);
                 if (lastPosition == null) {
-                    message(player, LanguageSystem.INTERACT_PHONE_NOTFOUND);
+                    //Calls between dimensions aren't supported, but say so if that's where it is.
+                    message(player, world.isInOtherWorld(vehicleID) ? LanguageSystem.INTERACT_PHONE_OTHERDIMENSION : LanguageSystem.INTERACT_PHONE_NOTFOUND);
+                    return true;
+                }
+                if (isBeyondCallRange(player, lastPosition)) {
+                    //Refuse before loading its chunk, as that's all it would be loaded for.
+                    message(player, LanguageSystem.INTERACT_PHONE_TOOFAR);
                     return true;
                 }
                 forcedChunk = lastPosition;
                 world.keepChunkLoaded(forcedChunk);
                 message(player, LanguageSystem.INTERACT_PHONE_CALLING);
             } else if (phaseTicks > LOAD_TIMEOUT) {
-                //It's not where it was last seen, so it's been picked up or destroyed.  Stop looking for it there.
-                message(player, LanguageSystem.INTERACT_PHONE_NOANSWER);
+                //It's not where it was last seen, so it's been picked up or destroyed, or placed again in another dimension.  Stop looking for it here.
+                message(player, world.isInOtherWorld(vehicleID) ? LanguageSystem.INTERACT_PHONE_OTHERDIMENSION : LanguageSystem.INTERACT_PHONE_NOANSWER);
                 world.forgetPosition(vehicleID);
                 releaseChunk();
                 return true;
@@ -449,6 +455,13 @@ final class VehicleSummonJob {
         //An earlier call that was cut off may have left it with the controls on.  Hold it still while this one works out what to do.
         if (vehicle.isMarkedDriving()) {
             park();
+        }
+
+        //The server may limit how far away a vehicle can be called from.
+        if (isBeyondCallRange(player, vehicle.getPosition())) {
+            message(player, LanguageSystem.INTERACT_PHONE_TOOFAR);
+            releaseChunk();
+            return true;
         }
 
         //Check the caller may still call it.  Its owner may have given it a key since it was registered on this phone.
@@ -500,6 +513,12 @@ final class VehicleSummonJob {
             return teleportAircraftToGround(player);
         }
         return startGroundPlanning(player);
+    }
+
+    /**True if the position is further across from the player than the server lets vehicles be called from.**/
+    private boolean isBeyondCallRange(ISummonPlayer player, Point3D position) {
+        double maxDistance = world.getMaxCallDistance();
+        return maxDistance > 0 && horizontalDistance(player.getPosition(), position) > maxDistance;
     }
 
     /**Stops keeping the vehicle's old chunk loaded.  It unloads on its own shortly after.**/

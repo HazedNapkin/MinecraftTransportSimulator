@@ -199,6 +199,8 @@ Do not add a visible test dab of the brakes: it looks wrong.
 
 ### 5.2 Let servers set the budget
 
+**Done (2026-12-10), unverified in game.** The `summonSearchTime` config (milliseconds a server tick, default 10, never under 1) sits beside `summonDebug`, and the manager's comment now gives the sweep's 4 to 154 ms.
+
 **Change.** Move `SEARCH_TIME_PER_TICK` (10 ms a server tick, shared by all calls) into the config next to `summonDebug` in `JSONConfigSettings`, with a sensible minimum. Update the comment in `VehicleSummonManager` that says a route takes about 200 ms to plan: the sweep now shows 4 to 154 ms.
 
 ### 5.3 Keep the driving tick trivial
@@ -268,6 +270,8 @@ Flight has no tests until Phase 2 covers it. Do this phase after Phase 2.
 - a cooldown per player between calls;
 - a maximum distance a vehicle may be summoned from, with 0 meaning unlimited.
 
+**Done (2026-12-10), unverified in game.** Config `summonEnabled` (default true), `summonCooldown` (seconds, default 0) and `summonMaxDistance` (blocks across, default 0). The switch and the cooldown are checked in `handleAction`, with `INTERACT_PHONE_DISABLED` and `INTERACT_PHONE_COOLDOWN`; the cooldown counts server ticks and starts on every call the switch and cooldown let through. The distance is checked in `locate()`, where the vehicle's position is known, before its chunk is loaded when it isn't loaded, with `INTERACT_PHONE_TOOFAR`. Tested in `VehicleSummonJobTest` and `VehicleSummonManagerTest`; the switch has no test, as the manager reads it straight from the config.
+
 ---
 
 ## Phase 9: Calibrate the simulator
@@ -315,9 +319,13 @@ A nearby (`driveOnly`) fly-in aircraft climbs straight up from where it is witho
 
 ### 11.4 Tell a caller whose call was taken over
 
+**Done (2026-12-10), unverified in game.** `VehicleSummonManager.endCall` tells the first caller `INTERACT_PHONE_OTHERCALLER` when another player calls, stops or removes the vehicle; the same player calling again stays silent. Tested in `VehicleSummonManagerTest`.
+
 `VehicleSummonManager.handleAction` cancels an existing job silently when another player calls, stops or removes the same vehicle. Tell the first caller, with a new message, when it is someone else.
 
 ### 11.5 Calls across dimensions
+
+**Done (2026-12-10), unverified in game.** When the vehicle isn't loaded in the player's world, `locate()` asks `ISummonWorld.isInOtherWorld`, which looks for it loaded in, or last saved in, every other server world the manager has ticked, without loading anything there. If it's there the player gets `INTERACT_PHONE_OTHERDIMENSION` instead of `INTERACT_PHONE_NOTFOUND`, or instead of `INTERACT_PHONE_NOANSWER` when it was last seen here but has since been placed in another dimension. Tested in `VehicleSummonJobTest`; the real lookup in `VehicleSummonManager.isInOtherWorld` is not.
 
 A vehicle in another dimension is reported as not found. Look the vehicle up in the trackers of the other loaded worlds, and if it is in one, tell the player it is in another dimension (new message) instead of `INTERACT_PHONE_NOTFOUND`.
 
@@ -334,6 +342,8 @@ A vehicle in another dimension is reported as not found. Look the vehicle up in 
 **Done (2026-12-10), with 7.1, unverified in game.** All three go through the flight's `TerrainMap`, and `ISummonWorld` no longer has `isAir`, `isLiquid` or `isSolidTop`. The cruise height is 7.1's sliced `FlightCorridor`. The landing ground is the first block down from cruise height with a solid top (one cached lookup a block), liquid first meaning none; anything not solid on top above it, like a fence, is for `findLandingYaw`'s clearance check to turn down. The indoors check is one collision check of the column above the player's head, so it now only counts blocks that would stop the aircraft (see 7.3). A fly-in from afar over a town-like tower asks the world 858 times in all, planning to landing (`VehicleSummonJobTest.flightAsksTheWorldLittle`).
 
 ### 11.8 Share search time across worlds
+
+**Done (2026-12-10), unverified in game.** `VehicleSummonManager.tickCalls` shares the time left in the server tick evenly between every call still to tick in it, in this world and the worlds still to come, and gives each call at least `MIN_SEARCH_TIME` (0.5 ms) however much is left. Tested in `VehicleSummonManagerTest`: calls in two worlds both arrive with no search time to share.
 
 `VehicleSummonManager.tickWorld` rotates the budget between calls in one world only, so the first world ticked can use it all and calls in other worlds make no progress. Share it fairly across worlds and give every planning call a small minimum each tick so none starves.
 

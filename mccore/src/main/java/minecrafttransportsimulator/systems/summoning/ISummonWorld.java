@@ -26,6 +26,12 @@ interface ISummonWorld {
     /**Where the vehicle was last saved, or null if that's not known: see {@link VehicleLocationTracker}.**/
     Point3D getLastPosition(UUID phoneID);
 
+    /**
+     * True if the vehicle isn't in this world but in another loaded one: loaded there, or last saved there.  Loads
+     * nothing in the other worlds, as calls between them aren't supported.
+     */
+    boolean isInOtherWorld(UUID phoneID);
+
     /**Forgets where the vehicle was, as it's not there any more.**/
     void forgetPosition(UUID phoneID);
 
@@ -40,6 +46,9 @@ interface ISummonWorld {
 
     /**The height of the top of the world.**/
     long getMaxHeight();
+
+    /**Furthest a vehicle may be called from, in blocks across, or 0 for no limit: the summonMaxDistance config.**/
+    double getMaxCallDistance();
 
     /**True if summon debugging is on, which tells the player more and shows them markers.**/
     boolean isDebugEnabled();

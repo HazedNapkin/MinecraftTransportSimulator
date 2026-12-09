@@ -12,6 +12,7 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
 import minecrafttransportsimulator.systems.navigation.HybridSearch;
+import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
@@ -235,5 +236,52 @@ public class RoutePlannerTest {
         assertNull(planner.getRoute());
         //There's still room by the player, to bring it straight there.
         assertFalse(planner.getGoals().isEmpty());
+    }
+
+    /**A boat planned to come to the player, on the terrain.**/
+    private static RoutePlanner planBoat(FakeTerrain terrain, Point3D player) {
+        RoutePlanner planner = new RoutePlanner(new PoseChecker(new TerrainMap(terrain, Medium.WATER), TestShapes.car()), KINEMATICS, new RoutePlanner.Settings(), player, 0);
+        planner.finish();
+        return planner;
+    }
+
+    @Test
+    public void boatPullsUpAtTheBankNearestThePlayer() {
+        //A lake from x = 6 on, its top level with the ground, the player 5 blocks from it looking along +Z.
+        FakeTerrain terrain = FakeTerrain.flat(80).fillWater(6, -3, -80, 80, -1, 80);
+        RoutePlanner planner = planBoat(terrain, PLAYER);
+        Route route = planner.getRoute();
+        assertNotNull(route);
+        assertFalse(planner.hasNoWater());
+        TerrainMap water = new TerrainMap(terrain, Medium.WATER);
+        PoseChecker checker = new PoseChecker(water, TestShapes.car());
+        for (Route.Pose pose : route.poses) {
+            assertTrue("on the water at " + pose.x + "," + pose.z, checker.canDrive(pose.x, pose.y, pose.z, pose.yaw));
+        }
+        //Side on to the bank, a little out from it, by where the player comes down to it.
+        Route.Pose end = route.getEnd();
+        assertEquals(0, Math.abs(RotationMatrix.clampAngle(end.yaw)) % 180, 1);
+        assertTrue("off the bank, " + end.x, end.x > 6 && end.x < 9);
+        assertTrue("by the player, " + end.z, Math.abs(end.z - 0.5) < 3);
+        //Hidden and about the summon distance off, still by the player.
+        assertTrue(Math.hypot(route.getStart().x - PLAYER.x, route.getStart().z - PLAYER.z) > 15);
+    }
+
+    @Test
+    public void boatWithNoWaterNearSaysSo() {
+        RoutePlanner planner = planBoat(FakeTerrain.flat(80), PLAYER);
+        assertNull(planner.getRoute());
+        assertTrue(planner.hasNoWater());
+        assertTrue(planner.getGoals().isEmpty());
+    }
+
+    @Test
+    public void landPlanningIsTheSameWithWaterAboutForCars() {
+        FakeTerrain terrain = FakeTerrain.flat(80).fillWater(6, -3, -80, 80, -1, 80);
+        RoutePlanner planner = plan(terrain, PLAYER, null);
+        assertFalse(planner.hasNoWater());
+        for (Route.Pose pose : checkDrivable(terrain, planner).poses) {
+            assertTrue("on land at " + pose.x, pose.x < 6);
+        }
     }
 }

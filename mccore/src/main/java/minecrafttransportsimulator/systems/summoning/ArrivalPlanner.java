@@ -10,6 +10,7 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.entities.instances.PartSeat;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
+import minecrafttransportsimulator.systems.navigation.ShoreFinder;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
 import minecrafttransportsimulator.systems.navigation.VehicleShape.ShapeBox;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
@@ -71,6 +72,11 @@ final class ArrivalPlanner {
     /**How tall the player is, which they need clear to walk to the vehicle, and how far apart that's checked, in blocks.**/
     private static final double PLAYER_HEIGHT = 1.8;
     private static final double WALK_SPACING = 0.25;
+    /**
+     * Furthest below the player a water surface may be for them to step down onto a vehicle floating on it, in blocks:
+     * as far as {@link ShoreFinder.Settings#maxDrop} lets a shore be above the water.
+     */
+    private static final int MAX_WATER_DROP = new ShoreFinder.Settings().maxDrop;
     /**Most goals to keep, best first.**/
     static final int MAX_GOALS = 8;
 
@@ -276,23 +282,35 @@ final class ArrivalPlanner {
 
     /**
      * Returns true if the player can walk the distance out from where they stand at the bearing, to get to the vehicle
-     * pulled up there: there's ground and room for them all the way, on their level, a step up, or a step down.
+     * pulled up there: there's ground and room for them all the way, on their level, a step up, or a step down.  To a
+     * vehicle that floats, they may also step out over water, as near as {@link #MAX_WATER_DROP} below them, to board it.
      */
     boolean canWalk(double bearing, double distance) {
         double alongX = Math.sin(Math.toRadians(bearing));
         double alongZ = Math.cos(Math.toRadians(bearing));
         int playerY = TerrainMap.getRestingY(player.y);
+        boolean floats = checker.terrain.getMedium().onWater;
         for (double along = WALK_SPACING; along <= distance + 1e-9; along += WALK_SPACING) {
             int x = (int) Math.floor(player.x + alongX * along);
             int z = (int) Math.floor(player.z + alongZ * along);
             TerrainMap terrain = checker.terrain;
-            boolean onLevel = terrain.isClear(x, playerY, z, TerrainMap.STEP_CLEARANCE, PLAYER_HEIGHT) && (terrain.isGround(x, playerY, z) || terrain.isGround(x, playerY - 1, z));
+            boolean onLevel = terrain.isClear(x, playerY, z, TerrainMap.STEP_CLEARANCE, PLAYER_HEIGHT) && (terrain.isLandGround(x, playerY, z) || terrain.isLandGround(x, playerY - 1, z) || (floats && isWaterBelow(terrain, x, playerY, z)));
             boolean stepUp = terrain.isSolid(x, playerY, z) && terrain.isClear(x, playerY + 1, z, 0, PLAYER_HEIGHT);
             if (!onLevel && !stepUp) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**True if there's a water surface in the column from the height down {@link #MAX_WATER_DROP} blocks.**/
+    private static boolean isWaterBelow(TerrainMap terrain, int x, int y, int z) {
+        for (int waterY = y; waterY >= y - MAX_WATER_DROP; --waterY) {
+            if (terrain.isWaterSurface(x, waterY, z)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

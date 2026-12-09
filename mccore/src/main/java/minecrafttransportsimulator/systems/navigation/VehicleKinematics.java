@@ -11,6 +11,8 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
  * above a ground velocity of 0.35, unless the vehicle ignores speed, so faster vehicles can't turn as tight.
  * The vehicle yaws about its origin, so that's the point that follows the curves worked out here.
  * <p>
+ * It also says how high a step the vehicle climbs, in the whole blocks planning works in: see {@link #getMaxUp()}.
+ * <p>
  * Speeds here are in m/s, and curvatures in radians per block, positive turning left (towards the vehicle's +X).
  *
  * @author HazedNapkin
@@ -19,6 +21,11 @@ public final class VehicleKinematics {
     /**Ground velocity above which steering weakens with speed, unless the vehicle ignores speed.**/
     private static final double STEERING_FADE_VELOCITY = 0.35;
     private static final double STEERING_FADE_BASE = 0.3;
+    /**
+     * Most blocks a vehicle is planned to climb between neighbouring block columns.  Planning only knows how to pitch a
+     * vehicle up onto a step one block high, so a vehicle that climbs more is still planned to climb one.
+     */
+    public static final int MAX_PLANNED_UP = 1;
 
     /**The distance steering divides by: the turning wheelbase, or 1 for vehicles with permanent skid steer.**/
     private final double wheelbase;
@@ -27,8 +34,16 @@ public final class VehicleKinematics {
     private final boolean steeringIgnoresSpeed;
     /**Curvature at full lock before any fade with speed, or 0 if the vehicle can't steer.**/
     private final double baseMaxCurvature;
+    /**Most whole blocks it climbs between neighbouring block columns: see {@link #getMaxUp()}.**/
+    private final int maxUp;
 
+    /**A vehicle that climbs a block, as nearly every vehicle does.**/
     public VehicleKinematics(double wheelbase, double speedFactor, double steeringForceFactor, boolean steeringIgnoresSpeed) {
+        this(wheelbase, speedFactor, steeringForceFactor, steeringIgnoresSpeed, MAX_PLANNED_UP);
+    }
+
+    public VehicleKinematics(double wheelbase, double speedFactor, double steeringForceFactor, boolean steeringIgnoresSpeed, int maxUp) {
+        this.maxUp = Math.max(0, Math.min(MAX_PLANNED_UP, maxUp));
         this.wheelbase = wheelbase;
         this.speedFactor = speedFactor;
         this.steeringForceFactor = steeringForceFactor;
@@ -36,10 +51,16 @@ public final class VehicleKinematics {
         this.baseMaxCurvature = wheelbase > 0 ? Math.toRadians(EntityVehicleF_Physics.MAX_RUDDER_ANGLE / (0.7 * wheelbase)) : 0;
     }
 
-    /**Takes the vehicle's steering as it is now.  It should be on the ground, as only grounded wheels count towards its wheelbase.**/
+    /**
+     * Takes the vehicle's steering as it is now, and its climbing.  It should be on the ground, as only grounded wheels
+     * count towards its wheelbase.  It climbs a block if every set of its wheels can climb a step that high, as MTS's
+     * ground devices do up to their climb height plus their own half-height (see
+     * {@link minecrafttransportsimulator.baseclasses.VehicleGroundDeviceBox#getMaxStepHeight()}).
+     */
     public static VehicleKinematics of(EntityVehicleF_Physics vehicle) {
         double wheelbase = vehicle.definition.motorized.hasPermanentSkidSteer ? 1 : vehicle.groundDeviceCollective.getTurningWheelbase();
-        return new VehicleKinematics(wheelbase, vehicle.speedFactor, vehicle.steeringForceFactorVar.currentValue, vehicle.steeringForceIgnoresSpeedVar.isActive);
+        int maxUp = (int) Math.floor(vehicle.groundDeviceCollective.getMaxStepHeight());
+        return new VehicleKinematics(wheelbase, vehicle.speedFactor, vehicle.steeringForceFactorVar.currentValue, vehicle.steeringForceIgnoresSpeedVar.isActive, maxUp);
     }
 
     /**True if the vehicle can steer at all.**/
@@ -121,5 +142,13 @@ public final class VehicleKinematics {
 
     public double getWheelbase() {
         return wheelbase;
+    }
+
+    /**
+     * Most whole blocks the vehicle climbs between neighbouring block columns: 1, or 0 for one whose wheels can't climb
+     * a full block.  Steps lower than {@link TerrainMap#STEP_CLEARANCE}, like slabs, are rolled over either way.
+     */
+    public int getMaxUp() {
+        return maxUp;
     }
 }

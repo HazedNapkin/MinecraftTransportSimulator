@@ -133,6 +133,14 @@ public class RoutePlannerTest {
         assertNotNull(route);
         assertEquals(4, route.getEnd().y);
         assertTrue(route.getStart().y < route.getEnd().y);
+
+        //A car whose wheels can't climb a block can't get up it.
+        VehicleKinematics noClimb = new VehicleKinematics(KINEMATICS.getWheelbase(), 0.35, 0, false, 0);
+        RoutePlanner.Settings settings = new RoutePlanner.Settings();
+        planner = new RoutePlanner(new PoseChecker(new TerrainMap(terrain), TestShapes.car()), noClimb, settings, player, 0);
+        planner.finish();
+        assertEquals(0, settings.maxUp);
+        assertNull(planner.getRoute());
     }
 
     @Test

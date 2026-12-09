@@ -13,6 +13,7 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.entities.instances.PartGroundDevice;
 import minecrafttransportsimulator.jsondefs.JSONCollisionGroup.CollisionType;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
+import minecrafttransportsimulator.systems.navigation.TerrainMap;
 import minecrafttransportsimulator.systems.navigation.VehicleShape.ShapeBox;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -104,7 +105,7 @@ final class SummonPlanReport {
         List<String> lines = new ArrayList<>();
         double distance = Math.hypot(goal.x - player.x, goal.z - player.z);
         double bearing = RotationMatrix.clampAngle(Math.toDegrees(Math.atan2(goal.x - player.x, goal.z - player.z)) - lookYaw);
-        lines.add(String.format("Summon goal: origin %.2f from the player at %.0f deg off where they look, %d blocks %s, facing %.0f; nearest part %.2f away (aimed for %.2f); run-in %.1f, cost %.1f; best of %d", distance, bearing, Math.abs(goal.y - (int) Math.floor(player.y)), goal.y >= (int) Math.floor(player.y) ? "up" : "down", goal.yaw, arrival.getNearestDistance(goal.x, goal.z, goal.yaw), arrival.getGap(), goal.runIn, goal.cost, goalCount));
+        lines.add(String.format("Summon goal: origin %.2f from the player at %.0f deg off where they look, %d blocks %s, facing %.0f; nearest part %.2f away (aimed for %.2f); run-in %.1f, cost %.1f; best of %d", distance, bearing, Math.abs(goal.y - TerrainMap.getRestingY(player.y)), goal.y >= TerrainMap.getRestingY(player.y) ? "up" : "down", goal.yaw, arrival.getNearestDistance(goal.x, goal.z, goal.yaw), arrival.getGap(), goal.runIn, goal.cost, goalCount));
         if (distance < shape.side) {
             lines.add(String.format("Summon goal: WARNING its origin is only %.2f from the player, closer than half its width (%.2f), so it'll be on top of them.  The shape is likely missing what's round its origin", distance, shape.side));
         }

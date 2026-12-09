@@ -11,11 +11,15 @@ import minecrafttransportsimulator.mcinterface.AWrapperWorld;
  * @author HazedNapkin
  */
 public interface ITerrainQuery {
-    /**Flags from {@link #getBlock}: the block has a solid top to stand on, and the block is a liquid.**/
+    /**
+     * Flags from {@link #getBlock}: the block has a solid top to stand on, it has a low flat top to stand on inside the
+     * block itself (see {@link AWrapperWorld#BLOCK_LOW_TOP}), and it's a liquid.
+     */
     int SOLID = AWrapperWorld.BLOCK_SOLID_TOP;
+    int LOW_TOP = AWrapperWorld.BLOCK_LOW_TOP;
     int LIQUID = AWrapperWorld.BLOCK_LIQUID;
 
-    /**Returns what the block is, as {@link #SOLID} and {@link #LIQUID} flags.  One world lookup answers both.**/
+    /**Returns what the block is, as {@link #SOLID}, {@link #LOW_TOP} and {@link #LIQUID} flags.  One world lookup answers all.**/
     int getBlock(int x, int y, int z);
 
     /**Returns true if nothing in the block column at x,z collides between the heights, slightly inset from the column's sides.**/

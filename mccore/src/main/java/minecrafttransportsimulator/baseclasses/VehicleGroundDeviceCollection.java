@@ -111,6 +111,20 @@ public class VehicleGroundDeviceCollection {
     }
 
     /**
+     * Returns the highest step every box with ground devices can climb, in blocks, as
+     * {@link VehicleGroundDeviceBox#getMaxStepHeight()} says, or 0 if no box has any.
+     */
+    public double getMaxStepHeight() {
+        double lowest = Double.MAX_VALUE;
+        for (VehicleGroundDeviceBox box : new VehicleGroundDeviceBox[] { frontLeftGDB, frontRightGDB, rearLeftGDB, rearRightGDB }) {
+            if (box.hasGroundDevices()) {
+                lowest = Math.min(lowest, box.getMaxStepHeight());
+            }
+        }
+        return lowest != Double.MAX_VALUE ? lowest : 0;
+    }
+
+    /**
      * Gets the wheelbase of the collective for turning operations.
      */
     public double getTurningWheelbase() {

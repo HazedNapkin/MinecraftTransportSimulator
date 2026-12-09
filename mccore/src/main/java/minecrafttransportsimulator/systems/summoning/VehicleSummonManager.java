@@ -217,7 +217,9 @@ public final class VehicleSummonManager {
     /**Called every vehicle tick, on both sides, just before the vehicle is moved.**/
     public static void onVehicleTick(EntityVehicleF_Physics vehicle) {
         if (!vehicle.world.isClient()) {
-            if (vehicle.ticksExisted % 20 == 0) {
+            //Check once a second, and on the first tick too, so a vehicle loaded in a state a call left it in is
+            //parked or held before its own physics has a second to move it, like an aircraft dropping out of the sky.
+            if (vehicle.ticksExisted % 20 == 0 || vehicle.ticksExisted == 1) {
                 if (vehicle.getOrCreateVariable(VehiclePhone.VAR_DRIVING).isActive && !jobs.containsKey(VehiclePhone.getPhoneID(vehicle))) {
                     //Left driving by a call that no longer exists, like one cut off by the vehicle unloading.  Park it.
                     new WrapperSummonVehicle(vehicle).park();

@@ -303,6 +303,8 @@ A vehicle in another dimension is reported as not found. Look the vehicle up in 
 
 `onStuck()` calls `stopControls()`, which lets go of the brakes, then plans for several ticks; on a slope it rolls away from the start the plan uses. Hold the brake while replanning.
 
+**Done (2026-12-10), unverified in game.** `onStuck()` now parks the vehicle (controls let go and parking brake on) rather than only letting go, so it's held while the re-plan runs and safe if the job goes meanwhile. The parking brake doesn't upset the re-plan's start: setting off along the new route (`beginDriving`) lets go of it, as it does for every drive. Tested in `VehicleSummonJobTest.stuckVehicleIsHeldWhileItReplans`.
+
 ### 11.7 Flight world lookups
 
 `getCruiseHeight`, `getLandingGround` and `isIndoors` ask the world directly, about 25,000 lookups in the tick a flight starts. Go through `ITerrainQuery`/`TerrainMap` and spread the work over ticks within the search budget. Do with 7.1.

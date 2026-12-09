@@ -252,6 +252,29 @@ public class VehicleSummonJobTest {
     }
 
     @Test
+    public void stuckVehicleIsHeldWhileItReplans() {
+        Call call = openGround(FAR);
+        jamWhileDriving(call);
+        call.runTo(Phase.REPLAN);
+        call.vehicle().jammed = false;
+        int replanTicks = 0;
+        while (!call.done && call.job.getPhase() == Phase.REPLAN) {
+            FakeSummonVehicle vehicle = call.vehicle();
+            assertTrue("parking brake while replanning", vehicle.hasParkingBrake());
+            assertEquals(0, vehicle.throttle, 0);
+            assertFalse("still driven while replanning", vehicle.isMarkedDriving());
+            call.tick();
+            ++replanTicks;
+        }
+        assertTrue("replanned", replanTicks > 0);
+        assertEquals("drives on", Phase.DRIVE, call.job.getPhase());
+        assertFalse("parking brake let go of", call.vehicle().hasParkingBrake());
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        call.checkSafe();
+    }
+
+    @Test
     public void nearbyVehicleStuckStaysPut() {
         Call call = openGround(NEAR + 10);
         jamWhileDriving(call);

@@ -984,7 +984,9 @@ final class VehicleSummonJob {
 
     private boolean onStuck(ISummonPlayer player) {
         reportDrive(player, phaseTicks > driveTimeout ? "took too long" : "stuck", null, getSpeed());
-        stopControls();
+        //Hold it with the parking brake while it plans again, so it doesn't roll off where the plan sets off from on a
+        //slope.  Setting off along the new route lets go of it.
+        park();
         if (replans == 0 && phaseTicks <= driveTimeout) {
             ++replans;
             //Plan again from where it is, to wherever the player is now.

@@ -411,9 +411,8 @@ final class VehicleSummonJob {
         }
         cancelled = true;
         if (phase == Phase.TELEPORT_SPAWN) {
-            //Mid-teleport: the vehicle only exists as saved data right now, so put it back first.  If it's been moved
-            //without what it was towing, the player's still told, if they're here.
-            finishTeleport(world.getPlayer(playerID));
+            //Mid-teleport: the vehicle only exists as saved data right now, so put it back first.
+            finishTeleport(null);
             return;
         }
         stopVehicle();
@@ -1155,14 +1154,21 @@ final class VehicleSummonJob {
             //Placed in the air.  Hold it there from the start, so nothing from here on can leave it to fall.
             flyTo(vehicle.getPosition().copy(), FLY_SPEED);
         }
+        if (cancelled) {
+            stopVehicle();
+            //Cut off, it's still been moved, so if that was without what it was towing, the player's told, if they're here.
+            if (leftTowedMessage != null) {
+                ISummonPlayer caller = world.getPlayer(playerID);
+                if (caller != null) {
+                    message(caller, leftTowedMessage);
+                }
+            }
+            return true;
+        }
         if (player != null && leftTowedMessage != null) {
             message(player, leftTowedMessage);
         }
         leftTowedMessage = null;
-        if (cancelled) {
-            stopVehicle();
-            return true;
-        }
         if (player != null && afterTeleportMessage != null) {
             message(player, afterTeleportMessage);
         }

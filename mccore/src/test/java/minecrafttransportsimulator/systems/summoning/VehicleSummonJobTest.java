@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -1673,5 +1674,113 @@ public class VehicleSummonJobTest {
         call.tick();
         assertTrue("finished", call.done);
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_LOSTCONTACT);
+    }
+
+    //-----CUT OFF WHILE PLANNING A FLIGHT, HITCHING, FOLLOWING OR WAITING-----
+
+    /**Every way a call can be cut off: those in {@link #CUT_OFFS}, the caller getting in, and someone else getting in.**/
+    private static final String[] ALL_CUT_OFFS = { "cancel", "logout", "fail", "caller gets in", "someone else gets in" };
+
+    /**
+     * Cuts the call off each way there is, with a fresh call set up each time, and checks it ended safe: parked with
+     * nothing held on, or handed over to whoever got in, and the player told what they need to be.
+     */
+    private static void checkCutOffs(String state, Supplier<Call> setUp) {
+        for (String cutOff : ALL_CUT_OFFS) {
+            String what = state + ", " + cutOff;
+            Call call = setUp.get();
+            assertFalse(what + ": finished before being cut off", call.done);
+            switch (cutOff) {
+                case "cancel":
+                    call.job.cancel();
+                    break;
+                case "logout":
+                    call.world.players.remove(call.player.id);
+                    break;
+                case "fail":
+                    call.job.fail();
+                    break;
+                case "caller gets in":
+                    call.vehicle().riderID = call.player.id;
+                    break;
+                default:
+                    call.vehicle().riderID = UUID.randomUUID();
+                    break;
+            }
+            call.tick();
+            assertTrue(what + ": finished", call.done);
+            FakeSummonVehicle vehicle = call.vehicle();
+            assertFalse(what + ": still driven", vehicle.isMarkedDriving());
+            assertFalse(what + ": still flown", vehicle.isFlown());
+            assertEquals(what + ": throttle", 0, vehicle.throttle, 0);
+            if (cutOff.equals("fail")) {
+                assertLastMessage(call, LanguageSystem.INTERACT_PHONE_FAILED);
+            } else if (cutOff.equals("someone else gets in")) {
+                assertLastMessage(call, LanguageSystem.INTERACT_PHONE_INUSE);
+            }
+            if (vehicle.riderID == null) {
+                call.checkSafe();
+            }
+        }
+    }
+
+    @Test
+    public void cutOffWhilePlanningAFlightLeavesItParked() {
+        checkCutOffs("planning a flight from afar", () -> {
+            Call call = aircraft(FAR, false);
+            call.runTo(Phase.PLAN_FLIGHT);
+            return call;
+        });
+        checkCutOffs("planning a flight nearby", () -> {
+            Call call = aircraft(NEAR, false);
+            call.runTo(Phase.PLAN_FLIGHT);
+            return call;
+        });
+    }
+
+    @Test
+    public void cutOffWhileHitchingLeavesItParked() {
+        checkCutOffs("hitching", () -> {
+            Call call = towing(FAR);
+            call.runTo(Phase.HITCH);
+            return call;
+        });
+    }
+
+    @Test
+    public void cutOffWhilePlanningToFollowLeavesItParked() {
+        checkCutOffs("planning to follow", () -> {
+            Call call = openGround(FAR);
+            startDriving(call);
+            call.player.position.set(15.5, 0, 0.5);
+            assertTrue("planning to follow", call.runUntil(() -> call.job.isPlanningToFollow()));
+            return call;
+        });
+    }
+
+    @Test
+    public void cutOffWhileWaitingLeavesItParked() {
+        checkCutOffs("waiting for the caller", () -> {
+            Call call = openGround(FAR);
+            stepIntoTheWay(call, STEP_IN_AHEAD);
+            for (int i = 0; i < 40; ++i) {
+                call.tick();
+            }
+            return call;
+        });
+        checkCutOffs("waiting for something in the road", () -> {
+            Call call = openGround(FAR);
+            putInTheWay(call, STEP_IN_AHEAD, 0);
+            for (int i = 0; i < 40; ++i) {
+                call.tick();
+            }
+            return call;
+        });
+        checkCutOffs("stopping short of a block put in its way", () -> {
+            Call call = longDriveIn();
+            putPillarInTheWay(call, 18);
+            assertTrue("noticed", call.runUntil(() -> call.job.getRechecksBlocked() > 0));
+            return call;
+        });
     }
 }

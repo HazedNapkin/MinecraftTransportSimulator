@@ -53,6 +53,8 @@ public class VehicleSummonJobTest {
         final UUID vehicleID;
         final VehicleSummonJob job;
         final Set<Phase> phasesSeen = EnumSet.noneOf(Phase.class);
+        /**Search time it gets a tick, in nanoseconds.**/
+        long budget = BUDGET;
         boolean done;
 
         Call(FakeSummonWorld world, FakeSummonPlayer player, FakeSummonVehicle vehicle) {
@@ -65,7 +67,7 @@ public class VehicleSummonJobTest {
         /**Runs a server tick: the job's, then the world's.**/
         void tick() {
             assertFalse("ticked after it finished", done);
-            done = job.tick(BUDGET);
+            done = job.tick(budget);
             if (!done) {
                 phasesSeen.add(job.getPhase());
             }
@@ -398,6 +400,11 @@ public class VehicleSummonJobTest {
         return new Call(world, player, vehicle);
     }
 
+    /**A tower two blocks across and the height tall, whose bottom corner is at the position, on flat open ground.**/
+    private static FakeTerrain groundWithTower(int x, int z, int height) {
+        return FakeTerrain.flat(150).fill(x, 0, z, x + 1, height - 1, z + 1);
+    }
+
     /**Checks it's landed safe: there once, on the ground, flight handed back, gear down and parked, near the player but not on them.**/
     private static void checkLanded(Call call) {
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_LANDED);
@@ -449,6 +456,59 @@ public class VehicleSummonJobTest {
         assertEquals("teleports", 0, call.world.teleports);
         assertTrue("flew", call.phasesSeen.containsAll(EnumSet.of(Phase.CLIMB, Phase.FLY_TO_PLAYER, Phase.FIND_LANDING, Phase.FLY_TO_LANDING, Phase.DESCEND)));
         checkLanded(call);
+    }
+
+    @Test
+    public void farAircraftFliesOverTowerOnTheWayIn() {
+        //Halfway between where it's placed, the summon distance in front of the player, and the player.
+        Call call = aircraft(groundWithTower(0, 16, 30), FAR);
+        call.finish();
+        assertTrue("cruising at " + call.job.getCruiseY(), call.job.getCruiseY() + car().shape.bottom >= 30 + 10);
+        assertEquals("teleports", 1, call.world.teleports);
+        checkLanded(call);
+    }
+
+    @Test
+    public void nearbyAircraftFliesOverTowerOnItsWayOver() {
+        //Between where it is and the player, off to the side of them.
+        Call call = aircraft(groundWithTower(6, -1, 25), NEAR);
+        call.finish();
+        assertTrue("cruising at " + call.job.getCruiseY(), call.job.getCruiseY() + car().shape.bottom >= 25 + 10);
+        assertEquals("teleports", 0, call.world.teleports);
+        checkLanded(call);
+    }
+
+    @Test
+    public void flightPlanIsTheSameHoweverItsSliced() {
+        double[] cruise = new double[2];
+        int[] planTicks = new int[2];
+        for (int i = 0; i < 2; ++i) {
+            Call call = aircraft(groundWithTower(0, 16, 30).fill(-3, 0, 6, -2, 18, 7), FAR);
+            //A microsecond a tick checks about a column a tick.
+            call.budget = i == 0 ? BUDGET : 1000;
+            int run = i;
+            call.runUntil(() -> {
+                if (call.job.getPhase() == Phase.PLAN_FLIGHT) {
+                    ++planTicks[run];
+                }
+                return false;
+            });
+            assertTrue("finished", call.done);
+            cruise[i] = call.job.getCruiseY();
+            assertLastMessage(call, LanguageSystem.INTERACT_PHONE_LANDED);
+        }
+        assertEquals("cruise height", cruise[0], cruise[1], 0);
+        assertTrue("planned over " + planTicks[1] + " ticks", planTicks[1] > 10 * planTicks[0]);
+    }
+
+    @Test
+    public void flightAsksTheWorldLittle() {
+        Call call = aircraft(groundWithTower(0, 16, 30), FAR);
+        call.finish();
+        int calls = call.world.counter.getWorldCalls();
+        System.out.println("FLIGHT world calls " + calls + " (blocks " + call.world.counter.blocks + ", clear " + call.world.counter.clear + ")");
+        //It was about 25,000 looking up blocks one by one round the player and where it was placed.
+        assertTrue("world calls " + calls, calls < 3000);
     }
 
     @Test

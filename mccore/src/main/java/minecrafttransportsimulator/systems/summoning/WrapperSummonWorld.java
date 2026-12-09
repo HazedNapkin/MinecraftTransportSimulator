@@ -6,7 +6,6 @@ import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.BoundingBox;
 import minecrafttransportsimulator.baseclasses.Point3D;
-import minecrafttransportsimulator.blocks.components.ABlockBase.Axis;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.mcinterface.AWrapperWorld;
 import minecrafttransportsimulator.mcinterface.IWrapperPlayer;
@@ -77,21 +76,6 @@ final class WrapperSummonWorld implements ISummonWorld {
     @Override
     public ITerrainQuery getTerrain() {
         return ITerrainQuery.of(world);
-    }
-
-    @Override
-    public boolean isAir(int x, int y, int z) {
-        return world.isAir(new Point3D(x + 0.5, y + 0.5, z + 0.5));
-    }
-
-    @Override
-    public boolean isLiquid(int x, int y, int z) {
-        return world.isBlockLiquid(new Point3D(x + 0.5, y + 0.5, z + 0.5));
-    }
-
-    @Override
-    public boolean isSolidTop(int x, int y, int z) {
-        return world.isBlockSolid(new Point3D(x + 0.5, y + 0.5, z + 0.5), Axis.UP);
     }
 
     @Override

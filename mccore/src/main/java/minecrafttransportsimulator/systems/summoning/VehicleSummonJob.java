@@ -10,6 +10,7 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
+import minecrafttransportsimulator.systems.navigation.FlightCorridor;
 import minecrafttransportsimulator.systems.navigation.GiveWay;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
@@ -108,6 +109,18 @@ final class VehicleSummonJob {
      */
     private static final int FLIGHT_TIMEOUT = 20 * 90;
     private static final double CRUISE_CLEARANCE = 10;
+    /**
+     * How much wider each side than the aircraft the way it flies is checked for things in the way, in blocks, for it
+     * straying off the straight line and the player moving a little while it comes.
+     */
+    private static final double CORRIDOR_MARGIN = 2;
+    /**
+     * Furthest apart the columns checked along the way it flies may be, in blocks.  They're never further apart than the
+     * aircraft is wide, and at most this, so nothing two blocks across can stand unseen between them.
+     */
+    private static final int MAX_CORRIDOR_STRIDE = 2;
+    /**How far down from cruise height to look for the ground to land on, in blocks.**/
+    private static final int LANDING_SEARCH_DEPTH = 128;
     private static final double FLY_SPEED = 1.0;
     private static final double DESCEND_SPEED = 0.2;
     /**How far below the ground the descent aims, so it reaches the ground at a steady rate.**/
@@ -134,6 +147,7 @@ final class VehicleSummonJob {
         REPLAN,
         TELEPORT_SPAWN,
         DRIVE,
+        PLAN_FLIGHT,
         CLIMB,
         FLY_TO_PLAYER,
         FIND_LANDING,
@@ -212,6 +226,9 @@ final class VehicleSummonJob {
     private int driveTimeout;
 
     //Flying.
+    /**Works out the height to fly at to clear everything on the way, a slice at a time, and where it's to be placed if it's placed.**/
+    private FlightCorridor corridor;
+    private Point3D flightSpawn;
     private double cruiseY;
     private final List<Point3D> landingCandidates = new ArrayList<>();
     private int landingIndex;
@@ -350,6 +367,8 @@ final class VehicleSummonJob {
                 return fly(player);
             case FIND_LANDING:
                 return findLanding(player);
+            case PLAN_FLIGHT:
+                return planFlight(player);
         }
         return true;
     }
@@ -357,6 +376,11 @@ final class VehicleSummonJob {
     /**What step the call is at, for tests.**/
     Phase getPhase() {
         return phase;
+    }
+
+    /**The height the aircraft's origin flies at, for tests.**/
+    double getCruiseY() {
+        return cruiseY;
     }
 
     /**The route being driven, or null if none, for tests.**/
@@ -450,6 +474,7 @@ final class VehicleSummonJob {
         //Already loaded and within range: it makes its own way over, no teleporting.
         driveOnly = forcedChunk == null && !isFar(player);
         if (flyIn) {
+            landingChecker = new PoseChecker(new TerrainMap(world.getTerrain()), shape);
             if (isIndoors(player)) {
                 message(player, LanguageSystem.INTERACT_PHONE_INDOORS);
                 releaseChunk();
@@ -1061,10 +1086,46 @@ final class VehicleSummonJob {
         return false;
     }
 
+    /**
+     * Starts working out how high to fly in: high enough to clear everything on the straight way in to the player, from
+     * the summon distance in front of them if it's to be placed, or from where it is if it's nearby.
+     */
     private boolean startFlight(ISummonPlayer player) {
         Point3D playerPosition = player.getPosition();
-        landingChecker = new PoseChecker(new TerrainMap(world.getTerrain()), shape);
-        cruiseY = getCruiseHeight(playerPosition);
+        Point3D from;
+        if (driveOnly) {
+            from = vehicle.getPosition();
+            flightSpawn = null;
+        } else {
+            //Arrive from in front of the player.
+            double distance = getSummonDistance();
+            flightSpawn = new Point3D(playerPosition.x + Math.sin(frontAngle) * distance, 0, playerPosition.z + Math.cos(frontAngle) * distance);
+            from = flightSpawn;
+        }
+        double height = shape.top - shape.bottom;
+        corridor = new FlightCorridor(landingChecker.terrain, playerPosition.y, world.getMaxHeight(), CRUISE_CLEARANCE + height, getCorridorRadius(), getCorridorStride(), from.x, from.z, playerPosition.x, playerPosition.z);
+        setPhase(Phase.PLAN_FLIGHT);
+        return false;
+    }
+
+    /**How far either side of the straight way the aircraft flies to check, in blocks: wide enough for it at any heading.**/
+    private double getCorridorRadius() {
+        return shape.radius() + CORRIDOR_MARGIN;
+    }
+
+    /**How far apart the columns checked along the way it flies are, in blocks: see {@link #MAX_CORRIDOR_STRIDE}.**/
+    private int getCorridorStride() {
+        return Math.max(1, Math.min(MAX_CORRIDOR_STRIDE, (int) Math.floor(shape.side * 2)));
+    }
+
+    /**Carries on working out how high to fly, and sets off once it knows.**/
+    private boolean planFlight(ISummonPlayer player) {
+        if (!corridor.step(tickTime)) {
+            return false;
+        }
+        //Fly with the bottom the clearance above the highest thing on the way.
+        cruiseY = corridor.getFloor() + CRUISE_CLEARANCE - shape.bottom;
+        corridor = null;
         if (driveOnly && !hasRoomToClimb()) {
             //Nearby under a roof.  It can't be teleported out, so it can't come.
             park();
@@ -1078,13 +1139,8 @@ final class VehicleSummonJob {
         vehicle.setParkingBrake(false);
         vehicle.setThrottle(0);
         if (!driveOnly) {
-            //Arrive from in front of the player.
-            double distance = getSummonDistance();
-            Point3D spawn = new Point3D(playerPosition.x + Math.sin(frontAngle) * distance, cruiseY, playerPosition.z + Math.cos(frontAngle) * distance);
-            //Make sure the arrival point clears what's under it too.
-            spawn.y = Math.max(cruiseY, getCruiseHeight(spawn));
-            cruiseY = spawn.y;
-            teleport(spawn, yawTowards(spawn, playerPosition), Phase.FLY_TO_PLAYER, LanguageSystem.INTERACT_PHONE_ONITSWAY);
+            flightSpawn.y = cruiseY;
+            teleport(flightSpawn, yawTowards(flightSpawn, player.getPosition()), Phase.FLY_TO_PLAYER, LanguageSystem.INTERACT_PHONE_ONITSWAY);
         } else {
             message(player, LanguageSystem.INTERACT_PHONE_ONITSWAY);
             vehicle.flyTo(new Point3D(vehicle.getPosition().x, cruiseY, vehicle.getPosition().z), FLY_SPEED * 0.5);
@@ -1330,6 +1386,11 @@ final class VehicleSummonJob {
             if (groundY == TerrainMap.NO_SURFACE) {
                 continue;
             }
+            //It has to be able to fly over to it at cruise height, too.
+            Point3D position = vehicle.getPosition();
+            if (!FlightCorridor.isLegClear(landingChecker.terrain, position.x, position.z, spot.x, spot.z, getCorridorRadius(), getCorridorStride(), cruiseY + shape.bottom, cruiseY + shape.top)) {
+                continue;
+            }
             //Land with the side its arrival angle says to the player if it fits, or else turned whichever way it does.
             double[] yaw = landingChecker.findLandingYaw(spot.x, groundY, spot.z, getArrivalYaw(spot, player.getPosition()), vehicle.getYaw(), cruiseY);
             if (yaw != null) {
@@ -1347,52 +1408,29 @@ final class VehicleSummonJob {
     }
 
     /**
-     * Returns the height of the ground under the cruising aircraft in this column, or
-     * {@link TerrainMap#NO_SURFACE} if it's liquid or something it can't stand on.
+     * Returns the height of the ground under the cruising aircraft in this column: on the first block down with a solid
+     * top, or {@link TerrainMap#NO_SURFACE} if liquid comes first or there's none.  Whether anything that isn't solid on
+     * top is in the way above it is for {@link PoseChecker#findLandingYaw} to say.
      */
     private int getLandingGround(int x, int z) {
-        for (int y = (int) Math.floor(cruiseY); y > cruiseY - 128; --y) {
-            if (!world.isAir(x, y, z)) {
-                return world.isLiquid(x, y, z) || !world.isSolidTop(x, y, z) ? TerrainMap.NO_SURFACE : y + 1;
+        TerrainMap terrain = landingChecker.terrain;
+        for (int y = (int) Math.floor(cruiseY); y > cruiseY - LANDING_SEARCH_DEPTH; --y) {
+            if (terrain.isLiquid(x, y, z)) {
+                return TerrainMap.NO_SURFACE;
+            }
+            if (terrain.isSolid(x, y, z)) {
+                return y + 1;
             }
         }
         return TerrainMap.NO_SURFACE;
     }
 
-    /**Height for the aircraft origin that clears everything around the position and the player.**/
-    private double getCruiseHeight(Point3D around) {
-        double highest = around.y;
-        //Cover everything the aircraft could be over while hovering here, at any heading.
-        int range = 12 + (int) Math.ceil(shape.radius());
-        for (int dx = -range; dx <= range; dx += 4) {
-            for (int dz = -range; dz <= range; dz += 4) {
-                highest = Math.max(highest, getColumnTop((int) Math.floor(around.x) + dx, (int) Math.floor(around.z) + dz, around.y));
-            }
-        }
-        return highest + CRUISE_CLEARANCE - shape.bottom;
-    }
-
-    private double getColumnTop(int x, int z, double nearY) {
-        int top = (int) Math.min(world.getMaxHeight() - 1, nearY + 128);
-        for (int y = top; y > nearY - 32; --y) {
-            if (!world.isAir(x, y, z)) {
-                return y + 1;
-            }
-        }
-        return nearY;
-    }
-
+    /**True if anything above the player's head up to the top of the world would stop an aircraft.  One question of the world.**/
     private boolean isIndoors(ISummonPlayer player) {
         Point3D position = player.getPosition();
-        int top = (int) Math.min(world.getMaxHeight() - 1, position.y + 256);
-        int x = (int) Math.floor(position.x);
-        int z = (int) Math.floor(position.z);
-        for (int y = (int) Math.floor(position.y) + 2; y <= top; ++y) {
-            if (!world.isAir(x, y, z)) {
-                return true;
-            }
-        }
-        return false;
+        int y = (int) Math.floor(position.y);
+        double top = Math.min(world.getMaxHeight(), position.y + 256);
+        return !landingChecker.terrain.isClear((int) Math.floor(position.x), y, (int) Math.floor(position.z), 2, top - y);
     }
 
     //-----CONTROLS-----

@@ -7,8 +7,8 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 
 /**
- * The world as a {@link VehicleSummonJob} sees it: the players and vehicles in it, keeping chunks loaded, and the
- * blocks a flight needs to know about.  Planning asks about blocks through {@link #getTerrain()}.
+ * The world as a {@link VehicleSummonJob} sees it: the players and vehicles in it, and keeping chunks loaded.  Everything
+ * asks about blocks through {@link #getTerrain()}.
  * {@link WrapperSummonWorld} is the real one.
  *
  * @author HazedNapkin
@@ -35,15 +35,8 @@ interface ISummonWorld {
     /**Keeps the chunk with the position in loaded for a while.  Needs calling again every so often to keep it loaded.**/
     void keepChunkLoaded(Point3D position);
 
-    /**Asks the world about blocks, for planning.  A new one each call.**/
+    /**Asks the world about blocks, for planning and flying.  A new one each call.**/
     ITerrainQuery getTerrain();
-
-    /**What the block is: air, liquid, and whether its top is solid enough to land on.**/
-    boolean isAir(int x, int y, int z);
-
-    boolean isLiquid(int x, int y, int z);
-
-    boolean isSolidTop(int x, int y, int z);
 
     /**The height of the top of the world.**/
     long getMaxHeight();

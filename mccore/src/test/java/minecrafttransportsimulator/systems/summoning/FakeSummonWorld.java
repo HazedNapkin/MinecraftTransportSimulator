@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
+import minecrafttransportsimulator.systems.navigation.CountingTerrain;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 
@@ -22,6 +23,8 @@ import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
  */
 final class FakeSummonWorld implements ISummonWorld {
     final FakeTerrain terrain;
+    /**Counts every question asked of the terrain.**/
+    final CountingTerrain counter;
     final Map<UUID, FakeSummonPlayer> players = new HashMap<>();
     /**Every vehicle in the world, loaded or not.**/
     final List<FakeSummonVehicle> vehicles = new ArrayList<>();
@@ -36,6 +39,7 @@ final class FakeSummonWorld implements ISummonWorld {
 
     FakeSummonWorld(FakeTerrain terrain) {
         this.terrain = terrain;
+        this.counter = new CountingTerrain(terrain);
     }
 
     FakeSummonPlayer addPlayer(double x, double y, double z) {
@@ -154,22 +158,7 @@ final class FakeSummonWorld implements ISummonWorld {
 
     @Override
     public ITerrainQuery getTerrain() {
-        return terrain;
-    }
-
-    @Override
-    public boolean isAir(int x, int y, int z) {
-        return terrain.getBlock(x, y, z) == 0;
-    }
-
-    @Override
-    public boolean isLiquid(int x, int y, int z) {
-        return (terrain.getBlock(x, y, z) & ITerrainQuery.LIQUID) != 0;
-    }
-
-    @Override
-    public boolean isSolidTop(int x, int y, int z) {
-        return terrain.isSolid(x, y, z);
+        return counter;
     }
 
     @Override

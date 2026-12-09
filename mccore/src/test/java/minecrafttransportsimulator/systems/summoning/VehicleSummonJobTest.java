@@ -1647,6 +1647,25 @@ public class VehicleSummonJobTest {
     }
 
     @Test
+    public void cutOffWhilePlacedWithoutWhatItTowsStillSaysSo() {
+        for (String cutOff : new String[] { "cancel", "fail" }) {
+            //A chain, which it leaves where it was.
+            Call call = towing(FAR);
+            call.vehicle().moreTowed = 1;
+            call.runTo(Phase.TELEPORT_SPAWN);
+            if (cutOff.equals("cancel")) {
+                call.job.cancel();
+            } else {
+                call.job.fail();
+            }
+            call.tick();
+            assertTrue(cutOff + ": finished", call.done);
+            assertTrue(cutOff + ": told what it towed was left", wasTold(call, LanguageSystem.INTERACT_PHONE_TRAILERSLEFT));
+            call.checkSafe();
+        }
+    }
+
+    @Test
     public void unloadedWhileHitchingLosesContact() {
         Call call = towing(FAR);
         call.runTo(Phase.HITCH);

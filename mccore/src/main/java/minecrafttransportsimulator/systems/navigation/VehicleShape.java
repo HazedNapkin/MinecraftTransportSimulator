@@ -221,6 +221,49 @@ public final class VehicleShape {
         }
 
         List<ShapeBox> boxes = new ArrayList<>();
+        for (double[] raw : rawBoxes) {
+            boxes.add(new ShapeBox(raw, bottom));
+        }
+        for (double[] raw : rawWheels) {
+            boxes.add(new ShapeBox(raw, bottom));
+        }
+        boxes.addAll(getUnderbody(rawWheels, bottom));
+        List<ShapeBox> supports = null;
+        if (!rawWheels.isEmpty()) {
+            supports = new ArrayList<>();
+            for (double[] raw : rawWheels) {
+                supports.add(new ShapeBox(raw, bottom));
+            }
+        }
+        return build(boxes, supports, bottom);
+    }
+
+    /**
+     * This vehicle with the trailer lined up behind it, as one shape: for where the two stand still and straight, like
+     * where they set off from and pull up.  It's no good for checking them on the move, as the trailer swings as it's
+     * towed: see {@link Trailer#findMisfit}.  The origin stays this vehicle's, and heights stay measured up from the
+     * ground, which both stand on.
+     */
+    public VehicleShape withTrailer(Trailer trailer) {
+        double[] linedUp = trailer.getLinedUp(0, 0, 0);
+        double sin = Math.sin(Math.toRadians(linedUp[2]));
+        double cos = Math.cos(Math.toRadians(linedUp[2]));
+        List<ShapeBox> combined = new ArrayList<>(boxes);
+        for (ShapeBox box : trailer.shape.boxes) {
+            combined.add(box.movedTo(linedUp[0] + box.x * cos + box.z * sin, linedUp[1] - box.x * sin + box.z * cos));
+        }
+        List<ShapeBox> combinedSupports = new ArrayList<>(supports);
+        for (ShapeBox support : trailer.shape.supports) {
+            combinedSupports.add(support.movedTo(linedUp[0] + support.x * cos + support.z * sin, linedUp[1] - support.x * sin + support.z * cos));
+        }
+        return build(combined, combinedSupports, bottom);
+    }
+
+    /**
+     * Makes the shape from its boxes and the supports under its wheels, with heights measured up from the ground,
+     * which is bottom below the origin.  With no supports given, it sits on the corners of its underside.
+     */
+    private static VehicleShape build(List<ShapeBox> boxes, List<ShapeBox> supports, double bottom) {
         double top = bottom + 1;
         double front = 0;
         double back = 0;
@@ -229,13 +272,6 @@ public final class VehicleShape {
         double bodyBack = 0;
         double radius = 0;
         double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
-        for (double[] raw : rawBoxes) {
-            boxes.add(new ShapeBox(raw, bottom));
-        }
-        for (double[] raw : rawWheels) {
-            boxes.add(new ShapeBox(raw, bottom));
-        }
-        boxes.addAll(getUnderbody(rawWheels, bottom));
         removeContained(boxes);
         for (ShapeBox box : boxes) {
             top = Math.max(top, bottom + box.high);
@@ -255,12 +291,8 @@ public final class VehicleShape {
         }
 
         //Without wheels, it sits on the corners of its underside.
-        List<ShapeBox> supports = new ArrayList<>();
-        if (!rawWheels.isEmpty()) {
-            for (double[] raw : rawWheels) {
-                supports.add(new ShapeBox(raw, bottom));
-            }
-        } else {
+        if (supports == null) {
+            supports = new ArrayList<>();
             double insetX = (maxX - minX) * 0.1;
             double insetZ = (maxZ - minZ) * 0.1;
             for (double x : new double[] { minX + insetX, maxX - insetX }) {
@@ -355,11 +387,20 @@ public final class VehicleShape {
         public final double high;
 
         private ShapeBox(double[] raw, double ground) {
-            this.x = raw[0];
-            this.z = raw[2];
-            this.radius = raw[3];
-            this.low = raw[1] - raw[4] - ground;
-            this.high = raw[1] + raw[4] - ground;
+            this(raw[0], raw[2], raw[3], raw[1] - raw[4] - ground, raw[1] + raw[4] - ground);
+        }
+
+        private ShapeBox(double x, double z, double radius, double low, double high) {
+            this.x = x;
+            this.z = z;
+            this.radius = radius;
+            this.low = low;
+            this.high = high;
+        }
+
+        /**This box with its middle moved to x,z, the same size and height.**/
+        private ShapeBox movedTo(double x, double z) {
+            return new ShapeBox(x, z, radius, low, high);
         }
     }
 

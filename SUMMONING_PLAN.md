@@ -23,6 +23,48 @@ Every step must also fit in with core MTS and generalise what could be used else
 
 At commit `ee0782a7d` the scorecard reads: 37 of 41 named summons find a route (the bus, tank and truck do not fit in the passage, and the bus does not fit in the forest), 60 of 60 made-up ones do, and every route found is driven to a stop. Clipping is 3 ticks in total, worst stray 0.32 blocks, worst stop error 0.21 blocks for normal vehicles. Planning takes 4 to 154 ms and allocates about 65 MB a plan on average. The outlier is a car with weak brakes, which overshoots by about 4.9 blocks.
 
+## Status (final review, 2026-12-10)
+
+Nothing below has been checked in game: every step marked done is done in code and tests only. The checks for the user are collected in **In-game check list** at the end.
+
+**Done.**
+- Phase 0: fitting in with core, and generalising `FlightAutopilot`, `VehicleLocationTracker`, `VehicleDebugMarkers`, `IDrivenVehicle` and the primitive maps.
+- Phase 1: 1.1, 1.2, 1.3 (decided, done as Phase 10), and 1.4 but for the gap below.
+- Phase 2: the ground and flight halves.
+- Phase 3: 3.1, 3.2 and 3.3.
+- Phase 4: steps 1 and 2; step 3 waits on Phase 9.
+- Phase 5: 5.1, 5.2 and 5.3.
+- Phase 6: 6.1, 6.2 and 6.3.
+- Phase 7: 7.1, 7.2 and 7.3.
+- Phase 8.
+- Phase 10: steps 1 to 4.
+- Phase 11: 11.1 to 11.8.
+- The final review of everything since `6c752d8af` against CLAUDE.md:
+  - Fixed: a call cancelled or failed in the tick a vehicle is moved without what it was towing now tells the player it was left.
+  - Tested: cancel, logout, failure and someone getting in while an aircraft plans its flight (from afar and nearby), while hitching, while planning to follow the caller, while waiting for the caller or something else in the road, and while stopping short of a block put in the way.
+  - Checked and fine:
+    - Every exit from `tick` leaves the vehicle parked, held in the air or with a rider, and every new phase restores what it set.
+    - Teleporting spawns before anything else is done.
+    - Every time-sliced stage (`FlightCorridor`, `ShoreFinder`, `ArrivalSearch`, the landing search) gives the same answer however it's sliced.
+    - Every new outcome has its own `INTERACT_PHONE_*` message.
+    - World access in planning is only through `ITerrainQuery`.
+    - `navigation` imports nothing from `summoning`.
+    - Every new main class has an `@author` Javadoc; there are no streams, no `Optional` and nothing past Java 8.
+    - No line endings were changed.
+    - Nothing is left over from debugging.
+  - The packet order is as `master` has it: see Phase 0.
+
+**Open.**
+- **1.4:** a vehicle (and its trailer) can be lost if the server stops in the one tick of `TELEPORT_SPAWN`. This needs investigating in game.
+- **Phase 9**, and with it Phase 4 step 3: these need the user's drive reports (`summonDebug` on) from a car, a truck or bus, and a tracked vehicle.
+- **Phase 10:** the four trailer gaps listed under its steps (a nearby vehicle with a trailer, `GiveWay` and the trailer, replans with a trailer, a nearby aircraft that's towing), and `forest/cartrailer`'s 57 clipped ticks, which need a soft margin on goals.
+- **Generalising:**
+  - `ISummonVehicle` is tied to summoning by its saved variable names (`phone_drive`, `phone_fly_held`).
+  - The debug markers are switched by `summonDebug`.
+  - `VehiclePhone.holdIfFlownBefore` can go once aircraft saved hovering under the old `phone_fly` names are rare.
+- **Not compiled here:** `mcinterfaceneoforge1211` (Minecraft 1.21.1). It needs JDK 21, which isn't installed, and it isn't in `settings.gradle.kts`. Its `WrapperWorld` changes match the other five line for line, and those compile.
+- **The descent's check for players under the landing spot** asks the world for players every tick while an aircraft comes down. It's a small box and only while landing, and not hurting the player comes first, so it's left as is. Every few ticks would do if it shows up in a profile.
+
 ---
 
 ## Phase 0: Fit with core MTS
@@ -32,7 +74,8 @@ At commit `ee0782a7d` the scorecard reads: 37 of 41 named summons find a route (
 - The general route planning and driving classes moved to `systems/navigation` and were made public: `ITerrainQuery`, `TerrainMap`, `VehicleShape`, `VehicleKinematics`, `PoseChecker`, `FlowField`, `HybridSearch`, `AnalyticPaths`, `PathSmoother`, `Route`, `RouteGoal`, `SpeedProfile`, `PathTracker` and `DriveControls`. Their tests and the shared fakes moved with them. Nothing in `navigation` imports `summoning`.
 - `HybridSearch` no longer knows about the player or about hiding: it is laid out round a centre point that it keeps clear when turning on the spot, and the summon start cost (`getStartCost`, with its distance, visibility and behind costs) moved to `SpawnSelector`.
 - The angle wrap moved from `VehicleSummonFlight` to `RotationMatrix.clampAngle`.
-- `TerrainQuery` became `ITerrainQuery` to match core's interface naming; every new class got an `@author` line; the one stream was replaced with a loop; `PacketVehiclePhoneAction` was registered out of alphabetical order and now is in order.
+- `TerrainQuery` became `ITerrainQuery` to match core's interface naming; every new class got an `@author` line; the one stream was replaced with a loop.
+- Corrected in the final review (2026-12-10): this used to say `PacketVehiclePhoneAction` had been put in alphabetical order. It hasn't: it's registered between `PacketVehicleControlNotification` and `PacketVehicleDeployment`, exactly where it is on `master`, which already ships it. It's left there, so packet indices stay the same as `master`'s; they only have to match between a client and server of the same build, and the tile entity section isn't alphabetical either. The new `PacketVehicleDebugMarkerChange` is the only entry in a "Debug packets" section at the end, so no existing index moves.
 
 None of this changes behaviour; the scorecard is unchanged.
 
@@ -371,12 +414,19 @@ The user wants a vehicle summoned from afar to bring what it is towing (decided 
 1. **Done (2026-12-10).** This design.
 2. **Done (2026-12-10).** `navigation/Trailer` and `VehicleShape.withTrailer`, with tests in `navigation`: the follower matches MTS's turn in a steady circle and settles behind on a straight, the turn radius keeps the cut-in in bounds, and the route check finds a trailer cutting a corner.
 3. **Done (2026-12-10).** Planning: `RoutePlanner.Settings.trailer`, the shapes above and the check after smoothing. A car with a trailer in `SummonScenarios` (summoned everywhere the car is, and in the made-up places), scored with the trailer followed in `SimDrive` (clipping and nearness to the player count the trailer), and checked in `SummonInvariantsTest` (the trailer fits and keeps off the player at every pose). New baseline rows only. The new `cartrailer` rows: a route at 7 of the 8 places (not over the narrow slab bridge) and 26 of the 30 made-up ones, all arriving; one made-up route thrown out by the trailer check. `forest/cartrailer` clips 57 ticks because its goal is right against a tree, as the car's is, and its slower drive drifts 0.005 of a block over the line on the run-in: a goal with no margin, not a trailer problem.
+
+  **Looked into in the final review (2026-12-10), left open.** Confirmed with `TraceDriveMain forest cartrailer`: it's the car that clips, not the trailer. The goal and the whole straight run-in are at x = 6.19999, and the car only fits beside the trunks at (7, 0) and (7, 6) up to x = 6.200; the heavier car drifts to 6.20 on the run-in. `ArrivalPlanner` checks goals (`canPark`) and run-ins (`measureRunIn`, `canDrive`) with no margin, while the search keeps `RoutePlanner.DEFAULT_MARGIN` as a soft cost. Tried: a hard margin on the goal and run-in (`canDrive(..., margin)`) of 0.1 and of 0.03 blocks. Either takes clipping from 60 ticks to 2 to 4 and helps `passage`, `pathlane` (the truck finds a route) and `cramped`, but `forest/cartrailer` and `town/tank` then find no route at all (so would be teleported), `town/car` clips 1 tick where it didn't, and `yard/truck`, `river/boat` and `pathlane/car` drive worse. That's a tuning trade, not a fix, so it wasn't made. What it would take: a soft margin on goals, as the search has (a goal only just clear costs more, so one with room is taken when there is one), or nudging a goal sideways off what it's only just clear of before measuring its run-in; then re-baseline and say what moved. Until then the scorecard keeps the 57 ticks, and the baseline guards it from getting worse.
 4. **Done (2026-12-10), unverified in game.** The job: `isTowed`, `getTowedCount`, `getTrailer`, `getTowedRiderID` and `removeWithTrailer` on `ISummonVehicle`, the leave-trailer fix in `remove`, the `HITCH` phase, the policy above, the messages, and a towed trailer in `FakeSummonVehicle` and `FakeSummonWorld`. Tests in `VehicleSummonJobTest`: a towing vehicle from afar arrives with its trailer joined; no route with the trailer brings both by teleport; no room for both leaves the trailer and says so; cancel, logout and failure in the two-vehicle teleport and in `HITCH`; a towed vehicle is refused; a chain is left and says so. Also done: a vehicle only just loaded waits (`isSettled`) until MTS has joined it to what it was saved towing or towed by (`AEntityG_Towable.isLinkingSavedConnections`, new), so the call sees what it really tows; `remove` lets go properly of a vehicle towing it too. Tested besides: a nearby vehicle drives over with its trailer, the trailer not hitching again in time, someone in the trailer before and during the drive, and unloading in `HITCH`. Found while testing: in a yard 23 blocks across the car and trailer get no goal with a full run-in, so they are put at the nearest spot (`PARKEDCLOSEST`) rather than by the player.
 
 Not covered by tests: the real save, spawn and join in `WrapperSummonVehicle`, where the hitch and hookup really are, and how the trailer really moves. These need the in-game check below.
 
-Left open:
-- A nearby vehicle with a trailer is planned as before, for its own shape: the trailer isn't checked along the route, so it can cut a corner, and it may not be straight when it stops. `GiveWay` looks only at the towing vehicle's shape. Replans and follow plans for a vehicle bringing a trailer assume it's lined up behind.
+Fixed in the final review: a call cancelled or failed in the one tick a vehicle's being moved without what it was towing (a chain, or no room for both) now still tells the player it was left (`TRAILERSLEFT` or `TRAILERLEFT`) before `CANCELLED` or `FAILED`.
+
+Left open, each needing a design choice rather than a small fix:
+- **A nearby vehicle with a trailer** is planned as before, for its own shape: the trailer isn't checked along the route, so it can cut a corner, and it may not be straight when it stops. To fix: give `ISummonVehicle` the trailer's real pose, start `Trailer.findMisfit`'s follower from it (`Trailer.follow` already takes one) rather than lined up, and plan with `Settings.trailer`. The cost is gentler turns for nearby vehicles too, so some that drive over today would get `NOWAYFROMHERE`; decide whether that's wanted.
+- **`GiveWay` looks only at the towing vehicle's shape**, so something standing where the trailer will cut a corner isn't waited for. Checking the shape with the trailer lined up behind each pose ahead (`placeShape`) is wrong on turns (lined up swings outside the turn while the real trailer cuts inside), so it would wait for things the trailer misses and miss things it hits. To fix: step a `Trailer.Follower` along the route ahead from the trailer's real pose and check those poses too, a few dozen a tick.
+- **Replans and follow plans for a vehicle bringing a trailer assume it's lined up behind** where they set off. A follow plan sets off from a pose ahead on the current route, where the trailer is close to lined up after the gentle turns these routes have; a stuck replan from where it stands may not be. To fix: as for nearby vehicles, start the follower from the trailer's real (or, for a follow plan, followed-to) pose.
+- **A nearby fly-in aircraft that's towing something** climbs with it still hitched, as before trailers were planned for. Calls from afar leave what it tows (`TRAILERSLEFT`). To fix: refuse a nearby aircraft that's towing, with its own message, or unhitch what it tows first, as from afar.
 - A trailer whose chunk isn't loaded when its towing vehicle is called from afar isn't found in the 5 seconds MTS looks, so the vehicle comes alone, and the trailer, when its chunk loads, can still find the vehicle by its `uniqueUUID` and hitch to it wherever it is now. MTS does the same to any vehicle moved away from its trailer.
 
 **In-game check.** With BrickRacers (`BrickRacers-1.16.5-8.0`):
@@ -440,6 +490,80 @@ A vehicle in another dimension is reported as not found. Look the vehicle up in 
 **Done (2026-12-10), unverified in game.** `VehicleSummonManager.tickCalls` shares the time left in the server tick evenly between every call still to tick in it, in this world and the worlds still to come, and gives each call at least `MIN_SEARCH_TIME` (0.5 ms) however much is left. Tested in `VehicleSummonManagerTest`: calls in two worlds both arrive with no search time to share.
 
 `VehicleSummonManager.tickWorld` rotates the budget between calls in one world only, so the first world ticked can use it all and calls in other worlds make no progress. Share it fairly across worlds and give every planning call a small minimum each tick so none starves.
+
+---
+
+## In-game check list
+
+Nothing on this branch has been run in Minecraft. These are the checks, by feature, that the tests can't make. Turn `summonDebug` on for all of them, so each call shows its plan and reports how it drove. Note anything that doesn't happen as described.
+
+**Ground vehicles, the basics.**
+1. Call a car from about 100 blocks away on open ground. It should:
+   - appear out of sight;
+   - drive in already moving;
+   - pull up beside you with the side its arrival angle says facing you;
+   - park with the parking brake on and say it's arrived.
+2. Call one that's about 15 blocks away. It should drive over from where it is, never teleported.
+3. Call one from inside a walled yard with no way in. It should be put beside you (`NOWAYTELEPORT`).
+4. While a car is driving in, teleport several hundred blocks away, then come back. It should be parked with its parking brake on (1.1).
+5. Unload a car's chunk, then call it. It should be loaded and come.
+
+**Things in the road (11.1, 3.2, 3.3, 11.6).**
+1. Call a car from about 60 blocks away and step onto its path 10 to 15 blocks ahead. It should:
+   - stop about a block short of you without hurting you;
+   - carry on when you step aside;
+   - if you stay put for 20 seconds, park and say it waited (`BLOCKED`).
+2. Have another player, a cow or another vehicle stand in its road. It should wait, and carry on once they've gone. Something that stays 10 seconds should be treated as being stuck.
+3. While it drives in, put a block on its route:
+   - 30 or more blocks ahead, it should drive round without stopping;
+   - nearer, it should stop short, then find another way.
+4. Block a car's path on a hill. It should stay on its parking brake while it works out a new way, then drive off.
+
+**Following the caller (3.1).** Call a car from afar, then walk 15 blocks to the side while it drives in. It should turn towards where you are now without stopping, and pull up beside you there.
+
+**Weak brakes (Phase 4).** Call a vehicle with weak brakes twice. The first time it may overshoot; the second time it should stop where it means to.
+
+**Terrain (6.1, 6.2).**
+1. Call a car along a dirt path or farmland road. It should drive on the road, not treat it as a wall.
+2. Call one across a bridge of bottom slabs over a drop. It should drive over it.
+3. Call a vehicle whose wheels can't climb a full block, past a one-block kerb with a gap. It should go round through the gap.
+
+**Boats and amphibious vehicles (6.3).**
+1. Call a boat from a lake shore. It should come over the water to the edge nearest you and pull up side on to the bank. Check:
+   - where it floats when placed;
+   - how it turns and brakes.
+2. Call a boat from somewhere with no water near. It should stay where it is and say so (`NOWATER`).
+3. Call an amphibious vehicle across water to land. It should come over both and pull up beside you.
+
+**Aircraft (Phase 7, 11.2, 11.3, Phase 0).**
+1. Call a fly-in aircraft from afar. It should:
+   - appear in the air out of sight;
+   - fly over everything on the way, including a tall thin tower;
+   - land in the nearest clear spot.
+2. Call one that's within about 30 blocks. It should climb, fly over and land.
+3. Call one standing in a roofed hangar within about 30 blocks. It should refuse and say why (`NOROOMABOVE`).
+4. Stand under where it's landing. It should wait above your head until you move.
+5. Stand under a lone hanging block. It should still come.
+6. Stand under a roof. It should refuse (`INDOORS`).
+7. Block a flight's way after it sets off. It should climb and try again, then within a few seconds:
+   - from afar, be put on the ground by you;
+   - nearby, stop where it is (`FLIGHTSTOPPED`), and never be teleported.
+8. Leave an aircraft hovering from a call made on a build before the flight autopilot change, then load it on this build. It should be held in the air from its first tick.
+
+**Trailers (Phase 10).** Follow the eight steps under **In-game check** in Phase 10, with BrickRacers.
+
+**The server and the phone (Phase 8, 11.4, 11.5).**
+1. Set `summonEnabled` false. Calling should be refused (`DISABLED`).
+2. Set `summonCooldown`. A second call too soon should be refused, saying how long to wait.
+3. Set `summonMaxDistance`. A vehicle further away should be refused (`TOOFAR`) without its chunk being loaded.
+4. Set `summonSearchTime` to 1. Calls should still come, just a little later.
+5. Have a second player call, stop or remove a vehicle you called. You should be told (`OTHERCALLER`).
+6. Call a vehicle that's in another dimension. You should be told so (`OTHERDIMENSION`).
+7. Restart the server. Vehicles should still be found where they were last saved (`mtsvehiclelocations.txt`).
+
+**Debug markers (Phase 0).** With `summonDebug` on and hitboxes shown (F3+B), the route, start, goal and candidates should be drawn on a called vehicle. With it off, nothing should be drawn.
+
+**Still to investigate (1.4).** Find out what goes wrong if a teleported vehicle is spawned again on the same tick it's removed. Until that's known, a server stopping in that one tick can lose the vehicle.
 
 ---
 

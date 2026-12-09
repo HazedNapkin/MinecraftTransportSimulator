@@ -30,7 +30,7 @@ interface ISummonWorld {
     /**The loaded vehicle phones know by this ID, or null if it isn't loaded.**/
     ISummonVehicle getLoadedVehicle(UUID phoneID);
 
-    /**Where the vehicle was last saved, or null if that's not known: see {@link VehicleLocationTracker}.**/
+    /**Where the vehicle was last saved, or null if that's not known: see {@link VehiclePhone#LOCATIONS}.**/
     Point3D getLastPosition(UUID phoneID);
 
     /**

@@ -21,6 +21,7 @@ import minecrafttransportsimulator.packets.instances.PacketPlayerChatMessage;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
+import minecrafttransportsimulator.systems.navigation.VehicleLocationTracker;
 
 /**
  * Helpers for vehicle phone items.  Vehicles are registered on a phone by sneak-clicking them,
@@ -57,6 +58,8 @@ public final class VehiclePhone {
     /**Saved with the vehicle, and on its item when picked up, so placing it again keeps the ID phones know it by.**/
     public static final String PHONE_UUID_TAG = "phoneUUID";
     private static final String ENTRY_SEPARATOR = ";";
+    /**Where vehicles were last saved, by phone ID, so calls can find vehicles whose chunks aren't loaded.  The file name is the one saves have always used.**/
+    static final VehicleLocationTracker LOCATIONS = new VehicleLocationTracker("mtsvehiclelocations.txt");
 
     private VehiclePhone() {
     }
@@ -87,8 +90,18 @@ public final class VehiclePhone {
         }
         entries.add(new PhoneEntry(phoneID, name));
         setEntries(stack, entries);
-        VehicleLocationTracker.update(vehicle);
+        LOCATIONS.update(vehicle, phoneID);
         message(player, LanguageSystem.INTERACT_PHONE_REGISTERED, name);
+    }
+
+    /**Called whenever a vehicle is saved, like when its chunk unloads, so calls know where it was left.**/
+    public static void onVehicleSave(EntityVehicleF_Physics vehicle) {
+        LOCATIONS.update(vehicle, getPhoneID(vehicle));
+    }
+
+    /**Called when a vehicle is removed from the world for good, like being picked up, so calls stop looking for it.**/
+    public static void onVehiclePacked(EntityVehicleF_Physics vehicle) {
+        LOCATIONS.forget(vehicle.world, getPhoneID(vehicle));
     }
 
     /**

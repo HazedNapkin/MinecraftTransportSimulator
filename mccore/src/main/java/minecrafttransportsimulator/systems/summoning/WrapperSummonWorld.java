@@ -93,7 +93,7 @@ final class WrapperSummonWorld implements ISummonWorld {
 
     @Override
     public Point3D getLastPosition(UUID phoneID) {
-        return VehicleLocationTracker.getLastPosition(world, phoneID);
+        return VehiclePhone.LOCATIONS.getLastPosition(world, phoneID);
     }
 
     @Override
@@ -103,7 +103,7 @@ final class WrapperSummonWorld implements ISummonWorld {
 
     @Override
     public void forgetPosition(UUID phoneID) {
-        VehicleLocationTracker.forget(world, phoneID);
+        VehiclePhone.LOCATIONS.forget(world, phoneID);
     }
 
     @Override

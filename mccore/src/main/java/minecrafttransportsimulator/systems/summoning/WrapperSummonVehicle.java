@@ -163,7 +163,7 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
             EntityVehicleF_Physics spawned = new EntityVehicleF_Physics(world, null, item, data);
             spawned.addPartsPostAddition(null, data);
             world.spawnEntity(spawned);
-            VehicleLocationTracker.update(spawned);
+            VehiclePhone.LOCATIONS.update(spawned, VehiclePhone.getPhoneID(spawned));
             return new WrapperSummonVehicle(spawned);
         };
     }

@@ -121,10 +121,20 @@ public final class VehicleSummonManager {
         return 0;
     }
 
+    /**Refunds a player's cooldown if a call started on callTick was refused before it got going.**/
+    static void refundCooldown(UUID playerID, long callTick) {
+        Long recorded = lastCalls.get(playerID);
+        if (recorded != null && recorded == callTick) {
+            lastCalls.remove(playerID);
+        }
+    }
+
     /**Starts a call to the vehicle for the player, in place of any call it's already on.**/
     static void startCall(ISummonWorld world, UUID playerID, UUID vehicleID, String name) {
         endCall(vehicleID, playerID);
-        jobs.put(vehicleID, new VehicleSummonJob(world, playerID, vehicleID, name));
+        VehicleSummonJob job = new VehicleSummonJob(world, playerID, vehicleID, name);
+        job.callTick = serverTicks;
+        jobs.put(vehicleID, job);
     }
 
     /**
@@ -199,6 +209,9 @@ public final class VehicleSummonManager {
             }
             searchTimeLeft -= System.nanoTime() - startTime;
             if (done) {
+                if (job.wasRefused()) {
+                    refundCooldown(job.playerID, job.callTick);
+                }
                 jobs.remove(job.vehicleID, job);
             }
         }

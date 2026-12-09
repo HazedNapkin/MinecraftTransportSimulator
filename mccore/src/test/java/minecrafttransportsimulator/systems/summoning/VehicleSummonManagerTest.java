@@ -132,4 +132,15 @@ public class VehicleSummonManagerTest {
         assertEquals(0, VehicleSummonManager.useCooldown(first.id, 0));
         assertEquals(0, VehicleSummonManager.useCooldown(first.id, 0));
     }
+
+    @Test
+    public void refusedCallRefundsCooldown() {
+        world.get(vehicleID).outOfFuel = true;
+        assertEquals(0, VehicleSummonManager.useCooldown(first.id, 100));
+        VehicleSummonManager.startCall(world, first.id, vehicleID, "car");
+        VehicleSummonManager.tickCalls(world, 10_000_000);
+        assertFalse("refused call ended", VehicleSummonManager.isCalled(vehicleID));
+        assertEquals(LanguageSystem.INTERACT_PHONE_NOFUEL.key, first.lastMessage().key);
+        assertEquals("cooldown refunded", 0, VehicleSummonManager.useCooldown(first.id, 100));
+    }
 }

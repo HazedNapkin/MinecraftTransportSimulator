@@ -270,11 +270,15 @@ final class VehicleSummonJob {
     final ISummonWorld world;
     final UUID playerID;
     final String name;
+    /**The server tick this call started on, so the manager can refund its cooldown if it's refused straight away.**/
+    long callTick;
     private Phase phase = Phase.LOCATE;
     private int phaseTicks;
     /**How long this tick's searches may take, in nanoseconds, as shared out by {@link VehicleSummonManager}.**/
     private long tickTime;
     private boolean cancelled;
+    /**True if the call was refused during locate before planning or moving anything.**/
+    private boolean refused;
 
     private ISummonVehicle vehicle;
     /**What kind of vehicle it is, for what drives remember of it, once it's been found.**/
@@ -495,8 +499,13 @@ final class VehicleSummonJob {
             }
         }
         switch (phase) {
-            case LOCATE:
-                return locate(player);
+            case LOCATE: {
+                boolean done = locate(player);
+                if (done) {
+                    refused = true;
+                }
+                return done;
+            }
             case FIND_SPOT:
                 return findSpot(player);
             case PLAN_GROUND:
@@ -530,6 +539,11 @@ final class VehicleSummonJob {
     /**What step the call is at, for tests.**/
     Phase getPhase() {
         return phase;
+    }
+
+    /**True if the call was refused before planning or moving the vehicle.**/
+    boolean wasRefused() {
+        return refused;
     }
 
     /**The height the aircraft's origin flies at, for tests.**/

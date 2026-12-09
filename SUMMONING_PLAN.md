@@ -187,6 +187,8 @@ Do not add a visible test dab of the brakes: it looks wrong.
 
 ### 5.2 Let servers set the budget
 
+**Done (2026-12-10), unverified in game.** The `summonSearchTime` config (milliseconds a server tick, default 10, never under 1) sits beside `summonDebug`, and the manager's comment now gives the sweep's 4 to 154 ms.
+
 **Change.** Move `SEARCH_TIME_PER_TICK` (10 ms a server tick, shared by all calls) into the config next to `summonDebug` in `JSONConfigSettings`, with a sensible minimum. Update the comment in `VehicleSummonManager` that says a route takes about 200 ms to plan: the sweep now shows 4 to 154 ms.
 
 ### 5.3 Keep the driving tick trivial

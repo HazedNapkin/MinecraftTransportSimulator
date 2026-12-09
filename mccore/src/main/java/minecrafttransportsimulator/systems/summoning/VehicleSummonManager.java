@@ -15,6 +15,7 @@ import minecrafttransportsimulator.mcinterface.IWrapperItemStack;
 import minecrafttransportsimulator.mcinterface.IWrapperPlayer;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.packets.instances.PacketVehiclePhoneAction.PhoneAction;
+import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.summoning.VehiclePhone.PhoneEntry;
 
@@ -26,11 +27,11 @@ import minecrafttransportsimulator.systems.summoning.VehiclePhone.PhoneEntry;
  */
 public final class VehicleSummonManager {
     /**
-     * Most time all calls together may spend searching for spots and routes each server tick, in
-     * nanoseconds, shared between them in every world.  Only {@link #MIN_SEARCH_TIME} goes over it.  A ground
-     * vehicle's route takes about 200ms to plan, so this has it on its way in about a second.
+     * Least the summonSearchTime config may set the search time all calls share each server tick to, in milliseconds.
+     * A ground vehicle's route takes 4 to 154 ms of searching to plan, so at 1 ms a tick the slowest still sets off in
+     * under ten seconds.
      */
-    private static final long SEARCH_TIME_PER_TICK = 10_000_000;
+    private static final int MIN_SEARCH_TIME_PER_TICK = 1;
     /**
      * Least search time each call gets every tick, in nanoseconds, even when the calls before it have used up the
      * tick's share.  Small enough that many calls at once barely slow the server, and enough for a planner to make
@@ -114,7 +115,16 @@ public final class VehicleSummonManager {
 
     /**Called at the start of every server tick for each world.**/
     public static void tickWorld(AWrapperWorld world) {
-        tickCalls(getSummonWorld(world), SEARCH_TIME_PER_TICK);
+        tickCalls(getSummonWorld(world), getSearchTimePerTick());
+    }
+
+    /**
+     * Most time all calls together may spend searching for spots and routes each server tick, in nanoseconds, shared
+     * between them in every world.  Only {@link #MIN_SEARCH_TIME} goes over it.  Set by the summonSearchTime config:
+     * at its default of 10 ms, the 4 to 154 ms a ground vehicle's route takes to plan has it on its way within a second.
+     */
+    private static long getSearchTimePerTick() {
+        return Math.max(MIN_SEARCH_TIME_PER_TICK, ConfigSystem.settings.general.summonSearchTime.value) * 1_000_000L;
     }
 
     /**Runs a tick of the world's calls, sharing out the search time each server tick has, in nanoseconds.**/

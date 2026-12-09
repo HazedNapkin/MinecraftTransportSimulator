@@ -15,6 +15,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
+import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
@@ -736,6 +737,111 @@ public class VehicleSummonJobTest {
         call.job.cancel();
         call.tick();
         assertTrue("finished", call.done);
+        call.checkSafe();
+    }
+
+    //-----ON WATER-----
+
+    /**Flat ground with the player in the middle, and a lake from x = 6 on, its top level with the ground.**/
+    private static FakeTerrain lakeShore() {
+        return FakeTerrain.flat(150).fillWater(6, -3, -150, 150, -1, 150);
+    }
+
+    /**An island 21 blocks across round the player, in a lake that reaches as far as the world.**/
+    private static FakeTerrain island() {
+        return FakeTerrain.flat(150).fillWater(-150, -3, -150, 150, -1, -11).fillWater(-150, -3, 11, 150, -1, 150).fillWater(-150, -3, -10, -11, -1, 10).fillWater(11, -3, -10, 150, -1, 10);
+    }
+
+    /**A call to the vehicle of the type the distance off along +X, on the terrain, with the player at the origin.**/
+    private static Call call(FakeTerrain terrain, SummonScenarios.Vehicle type, double distance) {
+        FakeSummonWorld world = new FakeSummonWorld(terrain);
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        FakeSummonVehicle vehicle = world.addVehicle(type, distance + 0.5, 0.5, 0);
+        return new Call(world, player, vehicle);
+    }
+
+    /**True if the vehicle's origin is over water.**/
+    private static boolean isOnWater(Call call) {
+        Point3D position = call.vehicle().getPosition();
+        return new TerrainMap(call.world.terrain).isLiquid((int) Math.floor(position.x), -1, (int) Math.floor(position.z));
+    }
+
+    /**Runs the call to the end, checking whenever the vehicle's driving that it's on the water.**/
+    private static void finishOnWater(Call call) {
+        while (!call.done) {
+            if (call.job.getPhase() == Phase.DRIVE) {
+                assertTrue("on the water at " + call.vehicle().getPosition(), isOnWater(call));
+            }
+            call.tick();
+        }
+    }
+
+    @Test
+    public void farBoatComesToTheWatersEdgeNearestThePlayer() {
+        Call call = call(lakeShore(), SummonScenarios.vehicle("boat"), FAR);
+        finishOnWater(call);
+        assertEquals("teleports", 1, call.world.teleports);
+        assertTrue("drove", call.phasesSeen.contains(Phase.DRIVE));
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        //Side on to the bank by where the player comes down to it, on the water.
+        FakeSummonVehicle boat = call.vehicle();
+        assertTrue("on the water", isOnWater(call));
+        assertTrue("by the bank, " + boat.getPosition(), boat.getPosition().x < 10 && Math.abs(boat.getPosition().z - 0.5) < 4);
+        double offAlongTheBank = Math.abs(RotationMatrix.clampAngle(boat.getYaw())) % 180;
+        assertTrue("side on, facing " + boat.getYaw(), Math.min(offAlongTheBank, 180 - offAlongTheBank) < 15);
+        call.checkSafe();
+    }
+
+    @Test
+    public void nearbyBoatComesOverTheWaterWithoutTeleporting() {
+        Call call = call(lakeShore(), SummonScenarios.vehicle("boat"), NEAR + 5);
+        finishOnWater(call);
+        assertEquals("teleports", 0, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("by the bank, " + call.vehicle().getPosition(), call.vehicle().getPosition().x < 10);
+        call.checkSafe();
+    }
+
+    @Test
+    public void boatWithNoWaterNearThePlayerStaysWhereItIs() {
+        //From afar, and from a lake nearby that's further than the player can walk to its edge from where they stand.
+        for (double distance : new double[] { FAR, 34 }) {
+            FakeTerrain terrain = FakeTerrain.flat(150).fillWater(30, -3, -150, 150, -1, 150);
+            Call call = call(terrain, SummonScenarios.vehicle("boat"), distance);
+            Point3D before = call.vehicle().getPosition().copy();
+            call.finish();
+            assertEquals("teleports", 0, call.world.teleports);
+            assertLastMessage(call, LanguageSystem.INTERACT_PHONE_NOWATER);
+            assertTrue("moved", before.isDistanceToCloserThan(call.vehicle().getPosition(), 0.01));
+            call.checkSafe();
+        }
+    }
+
+    @Test
+    public void amphibiousVehicleComesOverTheWaterAndAshoreBesideThePlayer() {
+        Call call = call(island(), SummonScenarios.vehicle("amphib"), FAR);
+        boolean wasOnWater = false;
+        while (!call.done) {
+            wasOnWater |= call.job.getPhase() == Phase.DRIVE && isOnWater(call);
+            call.tick();
+        }
+        assertTrue("crossed the water", wasOnWater);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertFalse("ashore", isOnWater(call));
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+    }
+
+    @Test
+    public void cancellingABoatLeavesItParkedOnTheWater() {
+        Call call = call(lakeShore(), SummonScenarios.vehicle("boat"), FAR);
+        call.runTo(Phase.DRIVE);
+        for (int i = 0; i < 20; ++i) {
+            call.tick();
+        }
+        call.job.cancel();
+        call.tick();
+        assertTrue("on the water", isOnWater(call));
         call.checkSafe();
     }
 

@@ -96,9 +96,9 @@ public class SummonInvariantsTest {
         Route route = plan.route;
         List<Route.Pose> poses = route.poses;
         String name = each.name();
-        PoseChecker checker = new PoseChecker(new TerrainMap(each.place.terrain), each.vehicle.shape);
+        PoseChecker checker = new PoseChecker(new TerrainMap(each.place.terrain, each.vehicle.medium), each.vehicle.shape);
         checker.setMaxUp(each.vehicle.kinematics.getMaxUp());
-        ArrivalPlanner gaps = new ArrivalPlanner(new PoseChecker(new TerrainMap(each.place.terrain), each.vehicle.shape), new ArrivalPlanner.Settings(), each.place.player, 0);
+        ArrivalPlanner gaps = new ArrivalPlanner(new PoseChecker(new TerrainMap(each.place.terrain, each.vehicle.medium), each.vehicle.shape), new ArrivalPlanner.Settings(), each.place.player, 0);
         double maxCurvature = 1 / plan.settings.turnRadius;
 
         //Where it sets off and pulls up.
@@ -225,6 +225,7 @@ public class SummonInvariantsTest {
             SimDrive.Setup setup = new SimDrive.Setup();
             setup.shape = each.vehicle.shape;
             setup.player = each.place.player;
+            setup.medium = each.vehicle.medium;
             SimDrive.Result drive = SimDrive.run(plan.route, each.vehicle.kinematics, each.vehicle.dynamics.copy().skidSteer(each.place.skidSteer), setup);
             if (!drive.arrived()) {
                 broken.add(each.name() + ": " + drive.outcome);

@@ -15,6 +15,7 @@ import minecrafttransportsimulator.systems.navigation.DriveMemory;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.FlightCorridor;
 import minecrafttransportsimulator.systems.navigation.GiveWay;
+import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
@@ -69,6 +70,12 @@ final class VehicleSummonJob {
     static final double MIN_SPEED = 1;
     /**How hard the drive plans to brake, in m/s per second, so it slows smoothly to a stop at the end.**/
     static final double BRAKING = 2.5;
+    /**
+     * How hard the first drive of a kind of boat plans to brake, in m/s per second.  MTS slows a boat on water by drag
+     * and a little for each box in the water, which is weaker than wheels, so it plans to start stopping sooner, until
+     * what the drives learn of how it really stops takes over, as for any vehicle.
+     */
+    static final double BRAKING_ON_WATER = 1.5;
     /**
      * If set, a vehicle placed to drive in is placed already moving at the speed planned for where it sets off, so it
      * rolls in rather than pulling away from a standstill.
@@ -259,6 +266,8 @@ final class VehicleSummonJob {
     /**What kind of vehicle it is, for what drives remember of it, once it's been found.**/
     private String kind;
     private VehicleShape shape;
+    /**What it drives on, once it's been found: land, water or both.  Aircraft are put on land.**/
+    private Medium medium = Medium.LAND;
     private Point3D forcedChunk;
     /**True when the vehicle was already loaded and in driving range, so it must never be teleported.**/
     private boolean driveOnly;
@@ -273,7 +282,7 @@ final class VehicleSummonJob {
     private Point3D planCenter;
     private double frontAngle;
     /**Finds where to put a vehicle by the player that doesn't drive in, and what for.**/
-    private ArrivalPlanner placementSearch;
+    private ArrivalSearch placementSearch;
     private SpotPurpose spotPurpose;
     private VehicleKinematics kinematics;
     private RoutePlanner planner;
@@ -613,6 +622,7 @@ final class VehicleSummonJob {
         }
         shape = vehicle.getShape();
         kind = vehicle.getKind();
+        medium = isAircraft ? Medium.LAND : vehicle.getMedium();
         reportShape(player);
         planCenter = player.getPosition().copy();
         frontAngle = getLookAngle(player);
@@ -691,7 +701,7 @@ final class VehicleSummonJob {
      * can be placed.  Returns false, and starts nothing, if it's to set off from here but isn't on ground it can drive from.
      */
     private boolean startPlanner(boolean fromHere) {
-        TerrainMap terrain = new TerrainMap(world.getTerrain());
+        TerrainMap terrain = newTerrain();
         planner = newPlanner(terrain, planCenter, frontAngle, true);
         if (fromHere) {
             Point3D position = vehicle.getPosition();
@@ -706,6 +716,11 @@ final class VehicleSummonJob {
         }
         setPhase(Phase.PLAN_GROUND);
         return true;
+    }
+
+    /**A fresh look at the world, as a vehicle of this one's medium drives on it.**/
+    private TerrainMap newTerrain() {
+        return new TerrainMap(world.getTerrain(), medium);
     }
 
     /**
@@ -745,7 +760,7 @@ final class VehicleSummonJob {
         setArrival(settings);
         settings.drivesIn = false;
         settings.maxExtraGap = PLACEMENT_MAX_EXTRA_GAP;
-        placementSearch = new ArrivalPlanner(new PoseChecker(new TerrainMap(world.getTerrain()), shape), settings, center, Math.toDegrees(frontAngle));
+        placementSearch = new ArrivalSearch(new PoseChecker(newTerrain(), shape), settings, center, Math.toDegrees(frontAngle));
         spotPurpose = purpose;
         setPhase(Phase.FIND_SPOT);
     }
@@ -754,6 +769,14 @@ final class VehicleSummonJob {
     private boolean findSpot(ISummonPlayer player) {
         if (!placementSearch.step(tickTime)) {
             return false;
+        }
+        if (placementSearch.hasNoWater()) {
+            //A boat, and the player's gone somewhere with no water near since it was planned.
+            placementSearch = null;
+            park();
+            message(player, LanguageSystem.INTERACT_PHONE_NOWATER);
+            releaseChunk();
+            return true;
         }
         RouteGoal spot = placementSearch.getGoals().isEmpty() ? null : placementSearch.getGoals().get(0);
         placementSearch = null;
@@ -841,6 +864,14 @@ final class VehicleSummonJob {
             return false;
         }
         reportPlanTimings(player);
+        if (planner.hasNoWater()) {
+            //A boat with no water near the player to come to.  It stays where it is.
+            planner = null;
+            park();
+            message(player, LanguageSystem.INTERACT_PHONE_NOWATER);
+            releaseChunk();
+            return true;
+        }
         reportGoal(player);
         if (!planner.getGoals().isEmpty()) {
             fallbackGoal = planner.getGoals().get(0);
@@ -878,7 +909,7 @@ final class VehicleSummonJob {
                 return;
             }
             RouteGoal goal = planner.getRoute() != null ? planner.getRoute().goal : goals.get(0);
-            for (String line : SummonPlanReport.getGoal(goal, planner.getArrival(), shape, planCenter, planner.getLookYaw(), goals.size())) {
+            for (String line : SummonPlanReport.getGoal(goal, planner.getArrival(), shape, planner.getArrivalCenter(), planner.getArrivalYaw(), goals.size())) {
                 player.debugMessage(line);
             }
         }
@@ -960,7 +991,15 @@ final class VehicleSummonJob {
         if (driver != null && driver.hasLearntBraking()) {
             return DriveControls.getPlannedBraking(BRAKING, driver.getBraking(), driver.getCoasting());
         }
+        if (Double.isNaN(driveMemory.getBraking(kind))) {
+            return getUnlearntBraking(medium);
+        }
         return driveMemory.getPlannedBraking(kind, BRAKING);
+    }
+
+    /**How hard to plan to brake before anything's been learnt of how a vehicle of the medium stops, in m/s per second.**/
+    static double getUnlearntBraking(Medium medium) {
+        return medium.onLand ? BRAKING : BRAKING_ON_WATER;
     }
 
     /**Remembers what the drive has learnt of how this kind of vehicle brakes and coasts, for the next drive of it.**/
@@ -1248,7 +1287,7 @@ final class VehicleSummonJob {
         followStart = start;
         followCenter = player.getPosition().copy();
         followFrontAngle = getLookAngle(player);
-        followPlanner = newPlanner(new TerrainMap(world.getTerrain()), followCenter, followFrontAngle, false);
+        followPlanner = newPlanner(newTerrain(), followCenter, followFrontAngle, false);
         followPlanner.setStart(pose.x, pose.y, pose.z, pose.yaw);
         return true;
     }
@@ -1264,7 +1303,7 @@ final class VehicleSummonJob {
             return;
         }
         ++rechecks;
-        PoseChecker checker = new PoseChecker(new TerrainMap(world.getTerrain()), shape);
+        PoseChecker checker = new PoseChecker(newTerrain(), shape);
         int i = Arrays.binarySearch(profile.distances, command.along);
         i = i >= 0 ? i : -i - 1;
         double fitsTo = command.along;

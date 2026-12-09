@@ -37,7 +37,7 @@ final class SummonScenarios {
         /**True if it's only summoned at places that name it, as it's there to show one thing.**/
         final boolean onlyWhereNamed;
         /**What it drives on: land, water or both.**/
-        Medium medium = Medium.LAND;
+        final Medium medium;
 
         /**
          * A box of a vehicle, length by width by height, its middle centerZ ahead of its origin, with a wheel near each
@@ -49,7 +49,13 @@ final class SummonScenarios {
 
         /**Like the other, but climbing maxUp blocks, and summoned everywhere or only at places that name it.**/
         Vehicle(String name, double length, double width, double height, double centerZ, double wheelbase, SimVehicle.Spec dynamics, int maxUp, boolean onlyWhereNamed) {
+            this(name, length, width, height, centerZ, wheelbase, dynamics, maxUp, onlyWhereNamed, Medium.LAND);
+        }
+
+        /**Like the other, but driving on the medium.  Its wheels are whatever it rests on, like a boat's pontoons.**/
+        Vehicle(String name, double length, double width, double height, double centerZ, double wheelbase, SimVehicle.Spec dynamics, int maxUp, boolean onlyWhereNamed, Medium medium) {
             this.name = name;
+            this.medium = medium;
             this.dynamics = dynamics;
             this.onlyWhereNamed = onlyWhereNamed;
             double radius = width / 2;
@@ -80,7 +86,13 @@ final class SummonScenarios {
                 new Vehicle("tank", 6, 3.2, 2.4, 0, 1, new SimVehicle.Spec().power(2.2).brakes(4.5).lag(0.4).drag(0.5)),
                 new Vehicle("truck", 7, 2.4, 3, 2.1, 4.2, new SimVehicle.Spec().power(1.4).brakes(4).lag(0.5).drag(0.2)),
                 //A car whose wheels can't climb a block, only summoned where a place names it.
-                new Vehicle("lowcar", 4.2, 1.9, 1.5, 0, 2.6, new SimVehicle.Spec().power(3.5).brakes(7).lag(0.15).drag(0.3), 0, true));
+                new Vehicle("lowcar", 4.2, 1.9, 1.5, 0, 2.6, new SimVehicle.Spec().power(3.5).brakes(7).lag(0.15).drag(0.3), 0, true),
+                //A boat, only on water, and an amphibious car, on both, only summoned where a place names them.  Their
+                //numbers are stand-ins too: water stops a boat weakly but slows it coasting more than air, and its engine
+                //takes a while to bite.  The boat steers about its propeller as MTS does, so its wheelbase is the span
+                //from that to its bow, and it climbs nothing, being aground out of the water.
+                new Vehicle("boat", 6, 2.4, 1.8, 0, 3.4, new SimVehicle.Spec().power(2).brakes(1.2).lag(0.5).drag(0.6), 0, true, Medium.WATER),
+                new Vehicle("amphib", 4.8, 2.2, 2, 0, 2.8, new SimVehicle.Spec().power(2.5).brakes(4).lag(0.3).drag(0.45), VehicleKinematics.MAX_PLANNED_UP, true, Medium.AMPHIBIOUS));
     }
 
     static Vehicle vehicle(String name) {
@@ -289,7 +301,7 @@ final class SummonScenarios {
         plan.counter = new CountingTerrain(place.terrain);
         long allocatedBefore = getAllocatedBytes();
         long start = System.nanoTime();
-        plan.planner = new RoutePlanner(new PoseChecker(new TerrainMap(plan.counter), vehicle.shape), vehicle.kinematics, plan.settings, place.player, 0);
+        plan.planner = new RoutePlanner(new PoseChecker(new TerrainMap(plan.counter, vehicle.medium), vehicle.shape), vehicle.kinematics, plan.settings, place.player, 0);
         if (place.start != null) {
             plan.planner.setStart(place.start.x, place.start.y, place.start.z, place.start.yaw);
         }
@@ -319,7 +331,7 @@ final class SummonScenarios {
         plan.counter = new CountingTerrain(place.terrain);
         long allocatedBefore = getAllocatedBytes();
         long start = System.nanoTime();
-        plan.planner = new RoutePlanner(new PoseChecker(new TerrainMap(plan.counter), vehicle.shape), vehicle.kinematics, plan.settings, player, 0);
+        plan.planner = new RoutePlanner(new PoseChecker(new TerrainMap(plan.counter, vehicle.medium), vehicle.shape), vehicle.kinematics, plan.settings, player, 0);
         plan.planner.setStart(from.x, from.y, from.z, from.yaw);
         plan.planner.finish();
         plan.millis = (System.nanoTime() - start) / 1e6;
@@ -336,7 +348,7 @@ final class SummonScenarios {
      * block between two of them.  Between poses at different heights it may be at either, as the step could be anywhere.
      */
     static int countMisfitsBetweenPoses(Place place, Vehicle vehicle, Route route) {
-        PoseChecker checker = new PoseChecker(new TerrainMap(place.terrain), vehicle.shape);
+        PoseChecker checker = new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape);
         int misfits = 0;
         for (int i = 1; i < route.poses.size(); ++i) {
             Route.Pose last = route.poses.get(i - 1);

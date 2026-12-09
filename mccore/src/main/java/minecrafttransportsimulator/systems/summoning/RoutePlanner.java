@@ -13,7 +13,6 @@ import minecrafttransportsimulator.systems.navigation.PathSmoother;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
-import minecrafttransportsimulator.systems.navigation.ShoreFinder;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
@@ -27,10 +26,9 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
  * the flood.  A vehicle that's already nearby skips picking places and searches from where it is, backing up if it can
  * and that's what gets it out, and the flood stops once it's reached it.  If it never does, there's no way in.
  * <p>
- * A boat, which only drives on water, pulls up at the water's edge nearest the player instead: it first finds the
- * nearest shores they can walk to ({@link ShoreFinder}), then where it pulls up by each in turn, nearest first, as if
- * the player stood there looking out over the water, until one has room.  Everything else goes by that shore, but
- * where it sets off from, which is still hidden from the player and the summon distance from them.
+ * A boat, which only drives on water, pulls up at the water's edge nearest the player instead (see
+ * {@link ArrivalSearch}).  Everything else goes by that shore, but where it sets off from, which is still hidden from
+ * the player and the summon distance from them.
  *
  * @author HazedNapkin
  */
@@ -76,7 +74,6 @@ final class RoutePlanner {
     static final double DEFAULT_MARGIN = 0.3;
 
     private enum Stage {
-        SHORE,
         ARRIVAL,
         GOAL_FIELD,
         SPAWNS,
@@ -91,14 +88,7 @@ final class RoutePlanner {
     private final Point3D player;
     private final double lookYaw;
     private final double fieldRadius;
-    /**Where the vehicle pulls up round, looking out which way: the player, or for a boat, the shore it's coming to.**/
-    private Point3D arrivalCenter;
-    private double arrivalYaw;
-    /**For a boat, what finds the shores, and the shores found and the next to try pulling up at.**/
-    private ShoreFinder shoreFinder;
-    private List<ShoreFinder.Shore> shores = Collections.emptyList();
-    private int shoreIndex;
-    private ArrivalPlanner arrival;
+    private final ArrivalSearch arrival;
     private Stage stage = Stage.ARRIVAL;
     private Route.Pose start;
     private List<RouteGoal> goals = Collections.emptyList();
@@ -126,31 +116,7 @@ final class RoutePlanner {
         settings.arrival.maxUp = settings.maxUp;
         settings.arrival.maxDown = settings.maxDown;
         settings.arrival.canPivot = settings.allowPivot;
-        if (medium.onLand) {
-            startArrival(this.player, lookYaw);
-        } else {
-            shoreFinder = new ShoreFinder(checker.terrain, new ShoreFinder.Settings(), player);
-            stage = Stage.SHORE;
-        }
-    }
-
-    /**Starts finding where the vehicle pulls up round the center, as if the player stood there looking along the yaw.**/
-    private void startArrival(Point3D center, double yaw) {
-        arrivalCenter = center;
-        arrivalYaw = yaw;
-        arrival = new ArrivalPlanner(checker, settings.arrival, center, yaw);
-        stage = Stage.ARRIVAL;
-    }
-
-    /**Starts finding where the vehicle pulls up at the next shore, if there's one left.  Returns false if there isn't.**/
-    private boolean startNextShore() {
-        if (shoreIndex >= shores.size()) {
-            return false;
-        }
-        ShoreFinder.Shore shore = shores.get(shoreIndex++);
-        //Someone in the water already looks out over it whichever way they look.
-        startArrival(shore.point, Double.isNaN(shore.yaw) ? lookYaw : shore.yaw);
-        return true;
+        this.arrival = new ArrivalSearch(checker, settings.arrival, player, lookYaw);
     }
 
     /**Makes the route start where the vehicle already is, rather than anywhere it could be placed.  Call before stepping.**/
@@ -170,22 +136,13 @@ final class RoutePlanner {
             }
             Stage stepped = stage;
             switch (stage) {
-                case SHORE: {
-                    if (shoreFinder.step(left)) {
-                        shores = shoreFinder.getShores();
-                        if (!startNextShore()) {
-                            stage = Stage.DONE;
-                        }
-                    }
-                    break;
-                }
                 case ARRIVAL: {
                     if (arrival.step(left)) {
                         goals = arrival.getGoals();
-                        if (!goals.isEmpty()) {
-                            startGoalField();
-                        } else if (!startNextShore()) {
+                        if (goals.isEmpty()) {
                             stage = Stage.DONE;
+                        } else {
+                            startGoalField();
                         }
                     }
                     break;
@@ -263,27 +220,22 @@ final class RoutePlanner {
 
     /**What found where the vehicle pulls up, or null if a boat found no water to pull up on.  For debugging.**/
     ArrivalPlanner getArrival() {
-        return arrival;
+        return arrival.getArrival();
     }
 
     /**True if it's a boat, and there's no water near enough the player that they can walk to.**/
     boolean hasNoWater() {
-        return shoreFinder != null && stage == Stage.DONE && shores.isEmpty();
+        return arrival.hasNoWater();
     }
 
     /**Where the vehicle pulls up round: the player, or for a boat, the shore it's coming to.  Null until it's known.**/
     Point3D getArrivalCenter() {
-        return arrivalCenter;
+        return arrival.getCenter();
     }
 
     /**Which way the vehicle pulls up round {@link #getArrivalCenter()} is looked at from, as a yaw.**/
     double getArrivalYaw() {
-        return arrivalYaw;
-    }
-
-    /**How the player was looking when planning started, as a yaw.  For debugging.**/
-    double getLookYaw() {
-        return lookYaw;
+        return arrival.getYaw();
     }
 
     /**The places picked to set off from, or null if none were picked.  For debugging.**/
@@ -331,7 +283,7 @@ final class RoutePlanner {
         field.clearanceRange = Math.max(Math.ceil(checker.shape.side + 1), Math.ceil(field.comfortableClearance));
         //It only needs to reach as far as a drive in can be, or for a vehicle that's nearby, a little past where it is.
         field.maxDistance = start != null ? Double.POSITIVE_INFINITY : getMaxLength();
-        goalField = new FlowField(checker.terrain, field, (int) Math.floor(arrivalCenter.x), (int) Math.floor(arrivalCenter.z));
+        goalField = new FlowField(checker.terrain, field, (int) Math.floor(arrival.getCenter().x), (int) Math.floor(arrival.getCenter().z));
         if (start != null) {
             //The vehicle's origin may be well into somewhere tight, like a garage, with its front out where there's room.
             goalField.setTarget((int) Math.floor(start.x), start.y, (int) Math.floor(start.z), (int) Math.ceil(checker.shape.bodyLength / 2) + 1, FIELD_MARGIN + checker.shape.bodyLength);
@@ -394,7 +346,7 @@ final class RoutePlanner {
     }
 
     private void startSearch(List<HybridSearch.Start> starts) {
-        search = new HybridSearch(checker, kinematics, getSearchSettings(), arrivalCenter, goalField, goals, starts, start == null);
+        search = new HybridSearch(checker, kinematics, getSearchSettings(), arrival.getCenter(), goalField, goals, starts, start == null);
         stage = Stage.SEARCH;
     }
 }

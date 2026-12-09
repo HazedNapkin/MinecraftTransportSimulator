@@ -134,7 +134,7 @@ public class SummonScorecardTest {
         Route route = plan.route;
         if (route.placed) {
             Route.Pose first = route.getStart();
-            scorecard.put(name, "hidden", SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain), vehicle.shape), place.player, first.x, first.y, first.z) ? 0 : 1);
+            scorecard.put(name, "hidden", SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape), place.player, first.x, first.y, first.z) ? 0 : 1);
         }
         scorecard.put(name, "length", route.getLength());
         scorecard.put(name, "cusps", route.getCusps().size());
@@ -143,6 +143,7 @@ public class SummonScorecardTest {
         setup.terrain = place.terrain;
         setup.shape = vehicle.shape;
         setup.player = place.player;
+        setup.medium = vehicle.medium;
         SimDrive.Result drive = SimDrive.run(route, vehicle.kinematics, vehicle.dynamics.copy().skidSteer(place.skidSteer), setup);
         scoreDrive(scorecard, name, drive);
         scorecard.put(name, "clipped", drive.clippedTicks);
@@ -270,6 +271,7 @@ public class SummonScorecardTest {
             setup.terrain = place.terrain;
             setup.shape = vehicle.shape;
             setup.player = moved;
+            setup.medium = vehicle.medium;
             SimDrive.Result drive = SimDrive.run(joined, vehicle.kinematics, vehicle.dynamics, setup);
             scoreDrive(scorecard, name, drive);
             scorecard.put(name, "clipped", drive.clippedTicks);

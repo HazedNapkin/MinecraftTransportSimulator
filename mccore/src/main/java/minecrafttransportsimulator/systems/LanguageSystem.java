@@ -482,6 +482,7 @@ public class LanguageSystem {
     public static final LanguageEntry INTERACT_PHONE_COOLDOWN = new LanguageEntry("interact.phone.cooldown", "Wait %s more seconds before calling another vehicle.");
     public static final LanguageEntry INTERACT_PHONE_TOOFAR = new LanguageEntry("interact.phone.toofar", "%s is too far away to call.");
     public static final LanguageEntry INTERACT_PHONE_OTHERDIMENSION = new LanguageEntry("interact.phone.otherdimension", "%s is in another dimension.  Go there to call it.");
+    public static final LanguageEntry INTERACT_PHONE_NOWATER = new LanguageEntry("interact.phone.nowater", "There's no water near you for %s to come to.  Call it again from the water's edge.");
 
     public static final LanguageEntry INTERACT_TRAILER_CONNECTED = new LanguageEntry("interact.trailer.connected", "Trailer connected.");
     public static final LanguageEntry INTERACT_TRAILER_DISCONNECTED = new LanguageEntry("interact.trailer.disconnected", "Trailer disconnected.");

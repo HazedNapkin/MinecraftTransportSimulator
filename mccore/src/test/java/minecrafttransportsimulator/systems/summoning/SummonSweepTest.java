@@ -55,7 +55,7 @@ public class SummonSweepTest {
             String seen = "    ";
             if (route.placed) {
                 Route.Pose first = route.getStart();
-                result.hidden = !SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain), vehicle.shape), place.player, first.x, first.y, first.z);
+                result.hidden = !SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape), place.player, first.x, first.y, first.z);
                 seen = result.hidden ? "hid " : "seen";
             }
             DriveSimulator.Drive drive = DriveSimulator.drive(route, vehicle.kinematics, route.placed ? Double.MAX_VALUE : 0, 0, 0, 0, place.skidSteer);

@@ -6,6 +6,7 @@ import minecrafttransportsimulator.systems.navigation.DriveControls;
 import minecrafttransportsimulator.systems.navigation.DriveMemory;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
+import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
@@ -63,6 +64,8 @@ final class SimDrive {
          */
         DriveMemory memory;
         String kind = "";
+        /**What the vehicle drives on, for what's in its way and how hard it plans to brake before it's learnt, as the job does.**/
+        Medium medium = Medium.LAND;
         /**Where to print what happens each tick, for working out why a drive went as it did, or null not to.**/
         java.io.PrintStream trace;
     }
@@ -120,7 +123,7 @@ final class SimDrive {
         SpeedProfile.Settings profileSettings = new SpeedProfile.Settings();
         profileSettings.cruiseSpeed = setup.cruiseSpeed;
         profileSettings.steeringMargin = VehicleSummonJob.TURN_RADIUS_MARGIN;
-        double plannedBraking = setup.memory != null ? setup.memory.getPlannedBraking(setup.kind, VehicleSummonJob.BRAKING) : VehicleSummonJob.BRAKING;
+        double plannedBraking = setup.memory != null && !Double.isNaN(setup.memory.getBraking(setup.kind)) ? setup.memory.getPlannedBraking(setup.kind, VehicleSummonJob.BRAKING) : VehicleSummonJob.getUnlearntBraking(setup.medium);
         profileSettings.braking = plannedBraking;
         profileSettings.minSpeed = VehicleSummonJob.MIN_SPEED;
         SpeedProfile profile = SpeedProfile.plan(route, kinematics, profileSettings, route.placed ? Double.MAX_VALUE : 0);
@@ -135,8 +138,8 @@ final class SimDrive {
 
         Result result = new Result();
         result.plannedSeconds = getPlannedSeconds(profile);
-        PoseChecker checker = setup.terrain != null ? new PoseChecker(new TerrainMap(setup.terrain), setup.shape) : null;
-        ArrivalPlanner gaps = setup.player != null ? new ArrivalPlanner(new PoseChecker(new TerrainMap(setup.terrain != null ? setup.terrain : FakeTerrain.flat(1)), setup.shape), new ArrivalPlanner.Settings(), setup.player, 0) : null;
+        PoseChecker checker = setup.terrain != null ? new PoseChecker(new TerrainMap(setup.terrain, setup.medium), setup.shape) : null;
+        ArrivalPlanner gaps = setup.player != null ? new ArrivalPlanner(new PoseChecker(new TerrainMap(setup.terrain != null ? setup.terrain : FakeTerrain.flat(1), setup.medium), setup.shape), new ArrivalPlanner.Settings(), setup.player, 0) : null;
         int groundY = start.y;
         DriveControls driver = new DriveControls(plannedBraking);
         double sentRudder = DriveControls.getStartRudder(route, kinematics, vehicle.getSpeed());

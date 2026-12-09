@@ -2,13 +2,12 @@ package minecrafttransportsimulator.systems.navigation;
 
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
-import minecrafttransportsimulator.systems.navigation.VehicleShape.Column;
+import minecrafttransportsimulator.systems.navigation.VehicleShape.Columns;
 
 /**
  * Checks whether a vehicle fits at a pose: its origin at any point, its wheels on the ground at a block height,
@@ -41,6 +40,12 @@ public final class PoseChecker {
      * over, and this answers each in one lookup rather than the several the check takes.
      */
     private final Map<Long, Map<Integer, Boolean>> drivableColumns = new HashMap<>();
+    /**
+     * The columns the vehicle covers and those under its wheels at the pose being checked, filled again for each pose
+     * so checking one allocates nothing.  No check calls another while it's using these.
+     */
+    private final Columns footprint = new Columns();
+    private final Columns supports = new Columns();
 
     public PoseChecker(TerrainMap terrain, VehicleShape shape) {
         this.terrain = terrain;
@@ -66,13 +71,15 @@ public final class PoseChecker {
         if (!terrain.isSolid((int) Math.floor(x), y - 1, (int) Math.floor(z))) {
             return false;
         }
-        for (Column column : shape.getFootprint(x, z, yaw)) {
-            if (isBlocked(column, y) || !terrain.isClear(column.x, y, column.z, Math.max(column.low, PARKING_CLEARANCE), column.high)) {
+        shape.getFootprint(x, z, yaw, 0, footprint);
+        for (int i = 0; i < footprint.count; ++i) {
+            if (isBlocked(footprint.x[i], footprint.z[i], y) || !terrain.isClear(footprint.x[i], y, footprint.z[i], Math.max(footprint.low[i], PARKING_CLEARANCE), footprint.high[i])) {
                 return false;
             }
         }
-        for (Column support : shape.getSupports(x, z, yaw)) {
-            if (!terrain.isSolid(support.x, y - 1, support.z)) {
+        shape.getSupports(x, z, yaw, supports);
+        for (int i = 0; i < supports.count; ++i) {
+            if (!terrain.isSolid(supports.x[i], y - 1, supports.z[i])) {
                 return false;
             }
         }
@@ -96,14 +103,17 @@ public final class PoseChecker {
         if (!terrain.isSolid((int) Math.floor(x), y - 1, (int) Math.floor(z))) {
             return false;
         }
-        for (Column column : shape.getFootprint(x, z, yaw, margin)) {
-            if (!canDriveThrough(column, y)) {
+        shape.getFootprint(x, z, yaw, margin, footprint);
+        for (int i = 0; i < footprint.count; ++i) {
+            if (!canDriveThrough(footprint.x[i], footprint.z[i], footprint.low[i], footprint.high[i], y)) {
                 return false;
             }
         }
-        List<Column> supports = shape.getSupports(x, z, yaw);
-        for (Column support : supports) {
-            if (!terrain.isSolid(support.x, y - 1, support.z) && !terrain.isSolid(support.x, y, support.z) && !terrain.isSolid(support.x, y - 2, support.z)) {
+        shape.getSupports(x, z, yaw, supports);
+        for (int i = 0; i < supports.count; ++i) {
+            int supportX = supports.x[i];
+            int supportZ = supports.z[i];
+            if (!terrain.isSolid(supportX, y - 1, supportZ) && !terrain.isSolid(supportX, y, supportZ) && !terrain.isSolid(supportX, y - 2, supportZ)) {
                 return false;
             }
         }
@@ -119,8 +129,9 @@ public final class PoseChecker {
         if (!isClearDown(x, y, z, yaw, fromY)) {
             return false;
         }
-        for (Column support : shape.getSupports(x, z, yaw)) {
-            if (!terrain.isSolid(support.x, y - 1, support.z) && !terrain.isSolid(support.x, y - 2, support.z)) {
+        shape.getSupports(x, z, yaw, supports);
+        for (int i = 0; i < supports.count; ++i) {
+            if (!terrain.isSolid(supports.x[i], y - 1, supports.z[i]) && !terrain.isSolid(supports.x[i], y - 2, supports.z[i])) {
                 return false;
             }
         }
@@ -170,8 +181,9 @@ public final class PoseChecker {
     /**Returns true if every column the aircraft covers facing the yaw is clear from the ground at y up to it, from its origin being at fromY.**/
     private boolean isClearDown(double x, int y, double z, double yaw, double fromY) {
         double descent = fromY + shape.bottom - y;
-        for (Column column : shape.getFootprint(x, z, yaw)) {
-            if (terrain.isLiquid(column.x, y, column.z) || !terrain.isClear(column.x, y, column.z, Math.max(column.low, PARKING_CLEARANCE), descent + column.high)) {
+        shape.getFootprint(x, z, yaw, 0, footprint);
+        for (int i = 0; i < footprint.count; ++i) {
+            if (terrain.isLiquid(footprint.x[i], y, footprint.z[i]) || !terrain.isClear(footprint.x[i], y, footprint.z[i], Math.max(footprint.low[i], PARKING_CLEARANCE), descent + footprint.high[i])) {
                 return false;
             }
         }
@@ -179,23 +191,23 @@ public final class PoseChecker {
     }
 
     /**
-     * True if the vehicle can drive through the column at height y: it's not blocked, and the part of the vehicle over
-     * it clears the terrain there, or would on a step it can pitch up onto.
+     * True if the vehicle can drive through the column at x,z at height y, where the part of it over the column spans
+     * columnLow to high: it's not blocked, and that part clears the terrain there, or would on a step it can pitch up onto.
      */
-    private boolean canDriveThrough(Column column, int y) {
-        double low = Math.max(column.low, TerrainMap.STEP_CLEARANCE);
-        int rangeKey = ((int) Math.floor(low * 8) << 16) | ((int) Math.ceil(column.high * 8) & 0xFFFF);
-        Map<Integer, Boolean> ranges = drivableColumns.computeIfAbsent(TerrainMap.blockKey(column.x, y, column.z), k -> new HashMap<>());
+    private boolean canDriveThrough(int x, int z, double columnLow, double high, int y) {
+        double low = Math.max(columnLow, TerrainMap.STEP_CLEARANCE);
+        int rangeKey = ((int) Math.floor(low * 8) << 16) | ((int) Math.ceil(high * 8) & 0xFFFF);
+        Map<Integer, Boolean> ranges = drivableColumns.computeIfAbsent(TerrainMap.blockKey(x, y, z), k -> new HashMap<>());
         Boolean drivable = ranges.get(rangeKey);
         if (drivable == null) {
-            drivable = !isBlocked(column, y) && (terrain.isClear(column.x, y, column.z, low, column.high) || (terrain.isSolid(column.x, y, column.z) && terrain.isClear(column.x, y + 1, column.z, low, column.high)));
+            drivable = !isBlocked(x, z, y) && (terrain.isClear(x, y, z, low, high) || (terrain.isSolid(x, y, z) && terrain.isClear(x, y + 1, z, low, high)));
             ranges.put(rangeKey, drivable);
         }
         return drivable;
     }
 
-    /**True if the vehicle can't be in the column at all at height y: it's kept clear, unloaded, or liquid.**/
-    private boolean isBlocked(Column column, int y) {
-        return keptClear.contains(VehicleShape.columnKey(column.x, column.z)) || !terrain.isLoaded(column.x, column.z) || terrain.isLiquid(column.x, y, column.z);
+    /**True if the vehicle can't be in the column at x,z at all at height y: it's kept clear, unloaded, or liquid.**/
+    private boolean isBlocked(int x, int z, int y) {
+        return keptClear.contains(VehicleShape.columnKey(x, z)) || !terrain.isLoaded(x, z) || terrain.isLiquid(x, y, z);
     }
 }

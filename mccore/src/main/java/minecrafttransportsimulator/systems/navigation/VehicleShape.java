@@ -1,6 +1,7 @@
 package minecrafttransportsimulator.systems.navigation;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -92,6 +93,16 @@ public final class VehicleShape {
      * margin of overlapping by {@link #CELL_OVERLAP_TOLERANCE}, in blocks, so the vehicle keeps that much further off.
      */
     public List<Column> getFootprint(double originX, double originZ, double yaw, double margin) {
+        Columns footprint = new Columns();
+        getFootprint(originX, originZ, yaw, margin, footprint);
+        return footprint.toList();
+    }
+
+    /**
+     * Like {@link #getFootprint(double, double, double, double)}, but puts the columns in footprint in place of what it
+     * held, in the same order, so checking pose after pose with the same one allocates nothing.
+     */
+    public void getFootprint(double originX, double originZ, double yaw, double margin, Columns footprint) {
         double sin = Math.sin(Math.toRadians(yaw));
         double cos = Math.cos(Math.toRadians(yaw));
         double tolerance = CELL_OVERLAP_TOLERANCE - margin;
@@ -99,10 +110,11 @@ public final class VehicleShape {
         int baseX = (int) Math.floor(originX - radius) - reach;
         int baseZ = (int) Math.floor(originZ - radius) - reach;
         int size = (int) Math.ceil(2 * radius) + 1 + 2 * reach;
-        double[] lows = new double[size * size];
-        double[] highs = new double[size * size];
-        boolean[] used = new boolean[size * size];
-        int count = 0;
+        int cells = size * size;
+        footprint.clearGrid(cells);
+        double[] lows = footprint.gridLows;
+        double[] highs = footprint.gridHighs;
+        boolean[] used = footprint.gridUsed;
         for (ShapeBox box : boxes) {
             double centerX = originX + box.x * cos + box.z * sin;
             double centerZ = originZ - box.x * sin + box.z * cos;
@@ -124,7 +136,6 @@ public final class VehicleShape {
                         used[index] = true;
                         lows[index] = box.low;
                         highs[index] = box.high;
-                        ++count;
                     } else {
                         lows[index] = Math.min(lows[index], box.low);
                         highs[index] = Math.max(highs[index], box.high);
@@ -132,13 +143,12 @@ public final class VehicleShape {
                 }
             }
         }
-        List<Column> footprint = new ArrayList<>(count);
-        for (int index = 0; index < used.length; ++index) {
+        footprint.count = 0;
+        for (int index = 0; index < cells; ++index) {
             if (used[index]) {
-                footprint.add(new Column(baseX + index / size, baseZ + index % size, lows[index], highs[index]));
+                footprint.add(baseX + index / size, baseZ + index % size, lows[index], highs[index]);
             }
         }
-        return footprint;
     }
 
     /**
@@ -146,15 +156,21 @@ public final class VehicleShape {
      * and facing the passed-in yaw.
      */
     public List<Column> getSupports(double originX, double originZ, double yaw) {
-        List<Column> columns = new ArrayList<>();
+        Columns columns = new Columns();
+        getSupports(originX, originZ, yaw, columns);
+        return columns.toList();
+    }
+
+    /**Like {@link #getSupports(double, double, double)}, but puts the columns in columns in place of what it held, so it allocates nothing.**/
+    public void getSupports(double originX, double originZ, double yaw, Columns columns) {
         double sin = Math.sin(Math.toRadians(yaw));
         double cos = Math.cos(Math.toRadians(yaw));
+        columns.count = 0;
         for (ShapeBox support : supports) {
             int x = (int) Math.floor(originX + support.x * cos + support.z * sin);
             int z = (int) Math.floor(originZ - support.x * sin + support.z * cos);
-            columns.add(new Column(x, z, support.low, support.high));
+            columns.add(x, z, support.low, support.high);
         }
-        return columns;
     }
 
     public static long columnKey(int x, int z) {
@@ -359,6 +375,56 @@ public final class VehicleShape {
             this.z = z;
             this.low = low;
             this.high = high;
+        }
+    }
+
+    /**
+     * Block columns the vehicle covers, as {@link Column}s are, but in arrays that are filled again for each pose rather
+     * than made anew, as planning checks hundreds of thousands of poses.  The first {@link #count} of each array hold
+     * the columns.  Each is only good until it's next filled, so use one for each list that's needed at once.
+     */
+    public static final class Columns {
+        public int count;
+        public int[] x = new int[16];
+        public int[] z = new int[16];
+        public double[] low = new double[16];
+        public double[] high = new double[16];
+        /**The grid {@link VehicleShape#getFootprint} gathers boxes in, kept to fill again.**/
+        private double[] gridLows = new double[0];
+        private double[] gridHighs = new double[0];
+        private boolean[] gridUsed = new boolean[0];
+
+        /**Makes the grid at least cells big, with none of it used.**/
+        private void clearGrid(int cells) {
+            if (gridUsed.length < cells) {
+                gridLows = new double[cells];
+                gridHighs = new double[cells];
+                gridUsed = new boolean[cells];
+            } else {
+                Arrays.fill(gridUsed, 0, cells, false);
+            }
+        }
+
+        private void add(int columnX, int columnZ, double columnLow, double columnHigh) {
+            if (count == x.length) {
+                x = Arrays.copyOf(x, count * 2);
+                z = Arrays.copyOf(z, count * 2);
+                low = Arrays.copyOf(low, count * 2);
+                high = Arrays.copyOf(high, count * 2);
+            }
+            x[count] = columnX;
+            z[count] = columnZ;
+            low[count] = columnLow;
+            high[count] = columnHigh;
+            ++count;
+        }
+
+        private List<Column> toList() {
+            List<Column> columns = new ArrayList<>(count);
+            for (int i = 0; i < count; ++i) {
+                columns.add(new Column(x[i], z[i], low[i], high[i]));
+            }
+            return columns;
         }
     }
 }

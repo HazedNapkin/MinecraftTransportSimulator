@@ -813,6 +813,10 @@ final class VehicleSummonJob {
         vehicle = teleportData.spawn();
         releaseChunk();
         teleportData = null;
+        if (afterTeleport == Phase.FLY_TO_PLAYER) {
+            //Placed in the air.  Hold it there from the start, so nothing from here on can leave it to fall.
+            vehicle.flyTo(vehicle.getPosition().copy(), FLY_SPEED);
+        }
         if (cancelled) {
             stopVehicle();
             return true;

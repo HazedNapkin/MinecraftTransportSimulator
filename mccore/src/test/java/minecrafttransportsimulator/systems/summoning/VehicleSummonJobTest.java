@@ -23,9 +23,9 @@ import minecrafttransportsimulator.systems.navigation.TerrainMap;
 import minecrafttransportsimulator.systems.summoning.VehicleSummonJob.Phase;
 
 /**
- * Runs {@link VehicleSummonJob} for ground vehicles in a {@link FakeSummonWorld}, through each way a call can go and
- * each way it can be cut off, and checks it always ends safe: the vehicle there exactly once, parked with nothing
- * held on, and the player told what happened.
+ * Runs {@link VehicleSummonJob} in a {@link FakeSummonWorld}, for ground vehicles and aircraft that fly in, through
+ * each way a call can go and each way it can be cut off, and checks it always ends safe: the vehicle there exactly
+ * once, parked with nothing held on or held in the air, and the player told what happened.
  *
  * @author HazedNapkin
  */
@@ -43,6 +43,8 @@ public class VehicleSummonJobTest {
     private static final double PLAYER_RADIUS = 0.3;
     /**How far ahead along its route the player steps into a vehicle's way, in blocks: further than it takes to stop.**/
     private static final double STEP_IN_AHEAD = 14;
+    /**How much further from the player than a vehicle that drives in one that's put by them may be, in blocks.**/
+    private static final double PLACEMENT_EXTRA = 4;
 
     /**One call, in its world, run a tick at a time.**/
     private static final class Call {
@@ -247,7 +249,7 @@ public class VehicleSummonJobTest {
         assertTrue("looked for a spot", call.phasesSeen.contains(Phase.FIND_SPOT));
         assertEquals("teleports", 2, call.world.teleports);
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_STUCKTELEPORT);
-        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE + 4);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE + PLACEMENT_EXTRA);
         call.checkSafe();
     }
 
@@ -373,25 +375,101 @@ public class VehicleSummonJobTest {
         call.checkSafe();
     }
 
-    //-----NEARBY AIRCRAFT-----
+    //-----FLYING-----
 
-    /**Flat open ground with the player in the middle, and an aircraft that flies in close enough to fly over from where it is, under a roof if set.**/
-    private static Call nearbyAircraft(boolean roofed) {
+    /**
+     * Flat open ground with the player in the middle, and an aircraft that flies in the distance away: placed in the
+     * air if far, or flying over from where it is if near.  Under a roof if set.
+     */
+    private static Call aircraft(double distance, boolean roofed) {
         FakeTerrain terrain = FakeTerrain.flat(150);
         if (roofed) {
-            terrain.fill((int) NEAR - 5, 5, -5, (int) NEAR + 5, 5, 5);
+            terrain.fill((int) distance - 5, 5, -5, (int) distance + 5, 5, 5);
         }
+        return aircraft(terrain, distance);
+    }
+
+    private static Call aircraft(FakeTerrain terrain, double distance) {
         FakeSummonWorld world = new FakeSummonWorld(terrain);
         FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
-        FakeSummonVehicle vehicle = world.addVehicle(car(), NEAR + 0.5, 0.5, 0);
+        FakeSummonVehicle vehicle = world.addVehicle(car(), distance + 0.5, 0.5, 0);
         vehicle.aircraft = true;
         vehicle.flyIn = true;
         return new Call(world, player, vehicle);
     }
 
+    /**Checks it's landed safe: there once, on the ground, flight handed back, gear down and parked, near the player but not on them.**/
+    private static void checkLanded(Call call) {
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_LANDED);
+        FakeSummonVehicle vehicle = call.vehicle();
+        assertFalse("flown", vehicle.isFlown());
+        assertFalse("held", vehicle.held);
+        assertFalse("gear up", vehicle.gearUp);
+        assertTrue("wheels down", vehicle.hasWheelsDown());
+        assertEquals("on the ground", 0, vehicle.getHeight(), 0.2);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < 22);
+        assertTrue("on the player", nearestToPlayer(call) > PLAYER_RADIUS);
+        call.checkSafe();
+    }
+
+    /**Checks it's left held in the air: there once, flown where it is, with nothing held on.**/
+    private static void checkHeldInAir(Call call) {
+        checkHeldInAir(null, call);
+    }
+
+    private static void checkHeldInAir(Phase phase, Call call) {
+        assertEquals("vehicles", 1, call.world.count(call.vehicleID));
+        FakeSummonVehicle vehicle = call.vehicle();
+        assertTrue(phase + ": held", vehicle.held);
+        assertTrue("flown", vehicle.isFlown());
+        assertFalse("still driven", vehicle.isMarkedDriving());
+        assertEquals(0, vehicle.throttle, 0);
+        Point3D position = vehicle.getPosition().copy();
+        for (int i = 0; i < 100; ++i) {
+            call.world.tick();
+        }
+        assertTrue("moved while held", position.isDistanceToCloserThan(vehicle.getPosition(), 0.01));
+    }
+
+    @Test
+    public void farAircraftFliesInAndLands() {
+        Call call = aircraft(FAR, false);
+        call.finish();
+        assertEquals("teleports", 1, call.world.teleports);
+        assertTrue("flew", call.phasesSeen.containsAll(EnumSet.of(Phase.FLY_TO_PLAYER, Phase.FIND_LANDING, Phase.FLY_TO_LANDING, Phase.DESCEND)));
+        assertFalse("climbed", call.phasesSeen.contains(Phase.CLIMB));
+        assertEquals(LanguageSystem.INTERACT_PHONE_ONITSWAY.key, call.player.messages.get(0).key);
+        checkLanded(call);
+    }
+
+    @Test
+    public void nearbyAircraftClimbsFliesOverAndLands() {
+        Call call = aircraft(NEAR, false);
+        call.finish();
+        assertEquals("teleports", 0, call.world.teleports);
+        assertTrue("flew", call.phasesSeen.containsAll(EnumSet.of(Phase.CLIMB, Phase.FLY_TO_PLAYER, Phase.FIND_LANDING, Phase.FLY_TO_LANDING, Phase.DESCEND)));
+        checkLanded(call);
+    }
+
+    @Test
+    public void aircraftWithNowhereToLandHovers() {
+        //Water everywhere it could land.
+        FakeTerrain terrain = FakeTerrain.flat(150);
+        for (int x = -25; x <= 25; ++x) {
+            for (int z = -25; z <= 25; ++z) {
+                terrain.addLiquid(x, 0, z);
+            }
+        }
+        Call call = aircraft(terrain, FAR);
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_HOVERING);
+        assertTrue("well above the ground", call.vehicle().getHeight() > 5);
+        checkHeldInAir(call);
+    }
+
     @Test
     public void nearbyAircraftUnderARoofDoesntTakeOff() {
-        Call call = nearbyAircraft(true);
+        Call call = aircraft(NEAR, true);
         call.finish();
         assertFalse("climbed", call.phasesSeen.contains(Phase.CLIMB));
         assertEquals("teleports", 0, call.world.teleports);
@@ -401,16 +479,97 @@ public class VehicleSummonJobTest {
     }
 
     @Test
-    public void nearbyAircraftThatRunsOutOfTimeIsntTeleported() {
-        //The made-up vehicle doesn't fly, so it never gets up to cruising height and the flight times out.
-        Call call = nearbyAircraft(false);
+    public void farAircraftThatRunsOutOfTimeIsPutOnTheGround() {
+        Call call = aircraft(FAR, false);
+        call.runTo(Phase.FLY_TO_PLAYER);
+        call.vehicle().jammed = true;
         call.finish();
-        assertTrue("climbed", call.phasesSeen.contains(Phase.CLIMB));
+        assertEquals("teleports", 2, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_BROUGHT);
+        FakeSummonVehicle vehicle = call.vehicle();
+        vehicle.jammed = false;
+        assertFalse("flown", vehicle.isFlown());
+        assertFalse("gear up", vehicle.gearUp);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE + PLACEMENT_EXTRA);
+        call.checkSafe();
+    }
+
+    @Test
+    public void nearbyAircraftThatRunsOutOfTimeIsntTeleported() {
+        Call call = aircraft(NEAR, false);
+        call.runTo(Phase.CLIMB);
+        assertTrue("got off the ground", call.runUntil(() -> call.vehicle().getHeight() > 3));
+        call.vehicle().jammed = true;
+        call.finish();
         assertFalse("looked for somewhere to put it", call.phasesSeen.contains(Phase.FIND_SPOT));
         assertEquals("teleports", 0, call.world.teleports);
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_FLIGHTSTOPPED);
-        assertTrue("held in the air", call.vehicle().held);
+        call.vehicle().jammed = false;
+        checkHeldInAir(call);
+    }
+
+    @Test
+    public void playerGettingInMidFlightTakesOver() {
+        Call call = aircraft(FAR, false);
+        call.runTo(Phase.FLY_TO_PLAYER);
+        call.tick();
+        int messages = call.player.messages.size();
+        call.vehicle().riderID = call.player.id;
+        call.tick();
+        assertTrue("finished", call.done);
+        assertEquals("told them anything", messages, call.player.messages.size());
+        FakeSummonVehicle vehicle = call.vehicle();
+        assertFalse("flown", vehicle.isFlown());
+        assertFalse("held", vehicle.held);
+        assertFalse("still driven", vehicle.isMarkedDriving());
         assertEquals("vehicles", 1, call.world.count(call.vehicleID));
+    }
+
+    private static final Phase[] FLIGHT_PHASES = { Phase.TELEPORT_SPAWN, Phase.CLIMB, Phase.FLY_TO_PLAYER, Phase.FIND_LANDING, Phase.FLY_TO_LANDING, Phase.DESCEND };
+
+    /**Sets up a flight and runs it to the phase, ready to be cut off there: nearby if it's climbing, else from afar.**/
+    private static Call flightAt(Phase phase) {
+        Call call = aircraft(phase == Phase.CLIMB ? NEAR : FAR, false);
+        call.runTo(phase);
+        if (phase == Phase.CLIMB || phase == Phase.DESCEND) {
+            //Off the ground, so there's something to hold up.
+            call.runUntil(() -> call.vehicle().getHeight() > 1);
+        }
+        return call;
+    }
+
+    @Test
+    public void cancelWhileFlyingHoldsItInTheAir() {
+        for (Phase phase : FLIGHT_PHASES) {
+            Call call = flightAt(phase);
+            call.job.cancel();
+            call.tick();
+            assertTrue(phase + ": finished", call.done);
+            checkHeldInAir(phase, call);
+        }
+    }
+
+    @Test
+    public void playerLeavingWhileFlyingHoldsItInTheAir() {
+        for (Phase phase : FLIGHT_PHASES) {
+            Call call = flightAt(phase);
+            call.world.players.clear();
+            call.tick();
+            assertTrue(phase + ": finished", call.done);
+            checkHeldInAir(phase, call);
+        }
+    }
+
+    @Test
+    public void failingWhileFlyingHoldsItInTheAirAndSaysSo() {
+        for (Phase phase : FLIGHT_PHASES) {
+            Call call = flightAt(phase);
+            call.job.fail();
+            assertLastMessage(call, LanguageSystem.INTERACT_PHONE_FAILED);
+            call.tick();
+            assertTrue(phase + ": finished", call.done);
+            checkHeldInAir(phase, call);
+        }
     }
 
     //-----CUT OFF-----

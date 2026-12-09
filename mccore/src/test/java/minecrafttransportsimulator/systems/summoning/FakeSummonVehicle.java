@@ -7,26 +7,37 @@ import java.util.UUID;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
+import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
 /**
  * A made-up vehicle for testing {@link VehicleSummonJob}.  It moves as a {@link SimVehicle} does, on flat ground at
  * the height it was put at, by whatever the job does with its controls, and keeps what a real one keeps between calls:
- * its controls, gear, parking brake and whether a call has marked it as driven.  It doesn't hit blocks: to make it
- * stuck, set {@link #jammed}.  Flying just notes what it was told.
+ * its controls, gear, parking brake and whether a call has marked it as driven.  It doesn't hit blocks driving: to make
+ * it stuck, set {@link #jammed}.
+ * <p>
+ * Flown, it moves as {@link VehicleSummonFlight#apply} moves a real one: towards the target at up to the speed set,
+ * easing in as it nears it, and turning towards the heading set or the way it's going.  Flying, it's stopped by blocks
+ * as MTS's collisions would stop it, across and up or down separately, and settles onto the ground it comes down on.
  *
  * @author HazedNapkin
  */
 final class FakeSummonVehicle implements ISummonVehicle {
     /**The least a control must change for the real vehicle to send it to clients.**/
     private static final double CONTROL_STEP = 0.005;
+    /**As {@link VehicleSummonFlight}: the fraction of the way to the target flown each tick near it, the fastest it turns in degrees a tick, and how much of what's left to turn it turns each tick.**/
+    private static final double FLY_APPROACH_RATE = 0.08;
+    private static final double FLY_MAX_YAW_RATE = 3;
+    private static final double FLY_TURN_RATE = 0.1;
+    /**How far above the ground its bottom may be for its wheels to count as down, in blocks.**/
+    private static final double WHEELS_DOWN_GAP = 0.15;
 
     final FakeSummonWorld world;
     final UUID phoneID;
     final SummonScenarios.Vehicle type;
     private final SimVehicle sim;
-    private final double y;
+    private double y;
     private final Point3D position = new Point3D();
     private final RotationMatrix orientation = new RotationMatrix();
     boolean valid = true;
@@ -60,6 +71,9 @@ final class FakeSummonVehicle implements ISummonVehicle {
     boolean held;
     boolean gearUp;
     Point3D flyTarget;
+    double flySpeed;
+    boolean turning;
+    double turnYaw;
 
     /**How many control changes it would have sent to clients.**/
     int controlsSent;
@@ -76,12 +90,61 @@ final class FakeSummonVehicle implements ISummonVehicle {
     /**Moves it on a tick, as MTS does after the summon job has had its tick.**/
     void step() {
         ++ticksExisted;
-        if (jammed) {
+        if (flown) {
+            sim.velocity = 0;
+            if (!jammed) {
+                fly();
+            }
+        } else if (jammed) {
             sim.velocity = 0;
         } else {
             sim.step(rudder, throttle, brake);
         }
         syncPose();
+    }
+
+    /**Moves it a tick towards its flight target, as {@link VehicleSummonFlight#apply} does, stopped by blocks.**/
+    private void fly() {
+        double dx = flyTarget.x - sim.x;
+        double dy = flyTarget.y - y;
+        double dz = flyTarget.z - sim.z;
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double speed = Math.min(flySpeed, distance * FLY_APPROACH_RATE);
+        double scale = distance > 0.01 ? speed / distance : 0;
+        double vx = dx * scale;
+        double vy = dy * scale;
+        double vz = dz * scale;
+        double yawDelta = 0;
+        if (turning) {
+            yawDelta = RotationMatrix.clampAngle(turnYaw - sim.yaw) * FLY_TURN_RATE;
+        } else if (Math.hypot(vx, vz) > 0.15) {
+            yawDelta = RotationMatrix.clampAngle(Math.toDegrees(Math.atan2(vx, vz)) - sim.yaw) * FLY_TURN_RATE;
+        }
+        sim.yaw += Math.max(-FLY_MAX_YAW_RATE, Math.min(FLY_MAX_YAW_RATE, yawDelta));
+        if (fits(sim.x + vx, y, sim.z + vz)) {
+            sim.x += vx;
+            sim.z += vz;
+        }
+        if (fits(sim.x, y + vy, sim.z)) {
+            y += vy;
+        } else if (vy < 0) {
+            //Come down onto the top of what's below, as MTS's collisions would stop it there.
+            double settled = Math.ceil(y + vy + type.shape.bottom) - type.shape.bottom;
+            if (settled < y && fits(sim.x, settled, sim.z)) {
+                y = settled;
+            }
+        }
+    }
+
+    /**True if no block is in the way of it with its origin at the position.**/
+    private boolean fits(double x, double originY, double z) {
+        ITerrainQuery terrain = world.terrain;
+        for (VehicleShape.Column column : type.shape.getFootprint(x, z, sim.yaw)) {
+            if (!terrain.isClear(column.x, column.z, originY + type.shape.bottom, originY + type.shape.top)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void syncPose() {
@@ -354,6 +417,9 @@ final class FakeSummonVehicle implements ISummonVehicle {
         held = other.held;
         gearUp = other.gearUp;
         flyTarget = other.flyTarget;
+        flySpeed = other.flySpeed;
+        turning = other.turning;
+        turnYaw = other.turnYaw;
         sim.gear = other.sim.gear;
         sim.parkingBrake = other.sim.parkingBrake;
     }
@@ -361,16 +427,20 @@ final class FakeSummonVehicle implements ISummonVehicle {
     @Override
     public void flyTo(Point3D target, double speed) {
         flyTarget = target.copy();
+        flySpeed = speed;
         flown = true;
     }
 
     @Override
     public void turnTo(double yaw) {
+        turnYaw = yaw;
+        turning = true;
     }
 
     @Override
     public void stopFlight() {
         flown = false;
+        turning = false;
     }
 
     @Override
@@ -387,6 +457,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
     @Override
     public void releaseHold() {
         flown = false;
+        turning = false;
         held = false;
     }
 
@@ -402,7 +473,12 @@ final class FakeSummonVehicle implements ISummonVehicle {
 
     @Override
     public boolean hasWheelsDown() {
-        return !flown;
+        return !fits(sim.x, y - WHEELS_DOWN_GAP, sim.z);
+    }
+
+    /**How high its bottom is off the ground, in blocks, on the flat ground at y = 0 tests fly over.**/
+    double getHeight() {
+        return y + type.shape.bottom;
     }
 
     @Override

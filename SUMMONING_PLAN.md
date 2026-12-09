@@ -217,7 +217,7 @@ Each of these changes what counts as drivable, so each needs new places in `Summ
 
 **Problem.** Liquid columns are always blocked, and nothing in summoning knows about boats. A boat called to the shore would most likely be teleported onto land.
 
-**Ask the user** whether boats and amphibious vehicles should be supported now. If yes, the smallest useful version is to recognise a vehicle that floats, treat water as its surface and land as blocked, and pull up at the nearest water to the player. This is a sizeable change; plan it separately before starting.
+**Decided (2026-12-10):** support boats and amphibious vehicles now. If yes, the smallest useful version is to recognise a vehicle that floats, treat water as its surface and land as blocked, and pull up at the nearest water to the player. This is a sizeable change; plan it separately before starting.
 
 ---
 
@@ -245,7 +245,7 @@ Flight has no tests until Phase 2 covers it. Do this phase after Phase 2.
 
 ## Phase 8: Server controls
 
-**Ask the user** which of these they want and what the defaults should be. Add each as a config entry beside `summonDebug`, checked in `VehicleSummonManager.handleAction`, with a chat message when it refuses:
+**Decided (2026-12-10):** add all three, with defaults that keep today's behaviour (on, no cooldown, no distance limit). Add each as a config entry beside `summonDebug`, checked in `VehicleSummonManager.handleAction`, with a chat message when it refuses:
 - a switch to turn summoning off;
 - a cooldown per player between calls;
 - a maximum distance a vehicle may be summoned from, with 0 meaning unlimited.
@@ -273,7 +273,45 @@ The user wants a vehicle summoned from afar to bring what it is towing (decided 
 
 Until this is done, a towing vehicle summoned from afar still leaves its trailer behind.
 
+## Phase 11: Findings from the 2026-12-09 review
+
+Found by reading the code; none was reproduced in game. Do 11.1 to 11.3 first: they are about not hurting the player.
+
+### 11.1 Stop for the caller in time
+
+`isPlayerInTheWay()` looks a fixed `STOP_FRONT_DISTANCE` (1.5 blocks) ahead, but at 30 km/h a car needs 5 to 7 blocks to stop, and MTS wheels damage entities (`PartGroundDevice`, `wheelDamage*` config). When it does trigger, the job parks mid-route and says `INTERACT_PHONE_ARRIVED`. Look ahead by `DriveControls.getStoppingDistance(speed)` plus a margin, brake and wait while the player is in the way (not stuck meanwhile, for a limited time), then carry on. If it gives up, say so with a message of its own. Share the waiting logic with 3.2.
+
+### 11.2 Do not land on the player
+
+During `DESCEND` nothing checks whether a player has walked under the landing spot. Hold the aircraft above the ground while any player is inside its footprint at the landing spot, and carry on when they move.
+
+### 11.3 Nearby aircraft under a roof
+
+A nearby (`driveOnly`) fly-in aircraft climbs straight up from where it is without checking above it, pushes into any roof until `FLIGHT_TIMEOUT`, and is then teleported by the `FLIGHT_TIMEOUT` spot search, breaking the rule that a nearby vehicle is never teleported. Check the column above its footprint before climbing; if blocked, refuse with a new message. Make the `FLIGHT_TIMEOUT` path respect `driveOnly`.
+
+### 11.4 Tell a caller whose call was taken over
+
+`VehicleSummonManager.handleAction` cancels an existing job silently when another player calls, stops or removes the same vehicle. Tell the first caller, with a new message, when it is someone else.
+
+### 11.5 Calls across dimensions
+
+A vehicle in another dimension is reported as not found. Look the vehicle up in the trackers of the other loaded worlds, and if it is in one, tell the player it is in another dimension (new message) instead of `INTERACT_PHONE_NOTFOUND`.
+
+### 11.6 Hold a stuck vehicle while it replans
+
+`onStuck()` calls `stopControls()`, which lets go of the brakes, then plans for several ticks; on a slope it rolls away from the start the plan uses. Hold the brake while replanning.
+
+### 11.7 Flight world lookups
+
+`getCruiseHeight`, `getLandingGround` and `isIndoors` ask the world directly, about 25,000 lookups in the tick a flight starts. Go through `ITerrainQuery`/`TerrainMap` and spread the work over ticks within the search budget. Do with 7.1.
+
+### 11.8 Share search time across worlds
+
+`VehicleSummonManager.tickWorld` rotates the budget between calls in one world only, so the first world ticked can use it all and calls in other worlds make no progress. Share it fairly across worlds and give every planning call a small minimum each tick so none starves.
+
+---
+
 ## Not in this plan
 
-- Summoning across dimensions. The location tracker is per world and the job cancels if the player is not in the vehicle's world.
-- Saving vehicle locations more often than on world unload. Periodic saving was removed on purpose in commit `375b29354`; raise it with the user before changing it.
+- Summoning across dimensions. **Decided (2026-12-10):** it stays unsupported, but the player must be told: see 11.5.
+- Saving vehicle locations more often than on world unload. Periodic saving was removed on purpose in commit `375b29354`. **Decided (2026-12-10):** keep saving on unload only, autosave included.

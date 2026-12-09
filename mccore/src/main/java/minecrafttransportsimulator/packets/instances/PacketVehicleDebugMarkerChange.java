@@ -8,27 +8,27 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.mcinterface.AWrapperWorld;
 import minecrafttransportsimulator.packets.components.APacketEntity;
-import minecrafttransportsimulator.systems.summoning.VehicleSummonDebug;
-import minecrafttransportsimulator.systems.summoning.VehicleSummonDebug.Kind;
-import minecrafttransportsimulator.systems.summoning.VehicleSummonDebug.Marker;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers.Kind;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers.Marker;
 
 /**
- * Packet sent from the server to clients with the markers showing a vehicle's summon plan, when the
- * summonDebug config is on.  Positions are sent as floats, which is plenty for markers.
+ * Packet sent from the server to clients with the debug markers to show on a vehicle, replacing any it had: see
+ * {@link VehicleDebugMarkers}.  Positions are sent as floats, which is plenty for markers.
  *
  * @author HazedNapkin
  */
-public class PacketVehicleSummonDebug extends APacketEntity<EntityVehicleF_Physics> {
+public class PacketVehicleDebugMarkerChange extends APacketEntity<EntityVehicleF_Physics> {
     private final List<Marker> markers;
 
-    public PacketVehicleSummonDebug(EntityVehicleF_Physics vehicle, List<Marker> markers) {
+    public PacketVehicleDebugMarkerChange(EntityVehicleF_Physics vehicle, List<Marker> markers) {
         super(vehicle);
         this.markers = markers;
     }
 
-    public PacketVehicleSummonDebug(ByteBuf buf) {
+    public PacketVehicleDebugMarkerChange(ByteBuf buf) {
         super(buf);
-        int count = Math.min(buf.readShort(), VehicleSummonDebug.MAX_MARKERS);
+        int count = Math.min(buf.readShort(), VehicleDebugMarkers.MAX_MARKERS);
         Kind[] kinds = Kind.values();
         this.markers = new ArrayList<>(count);
         for (int i = 0; i < count; ++i) {
@@ -51,7 +51,7 @@ public class PacketVehicleSummonDebug extends APacketEntity<EntityVehicleF_Physi
 
     @Override
     public boolean handle(AWrapperWorld world, EntityVehicleF_Physics vehicle) {
-        VehicleSummonDebug.show(vehicle, markers);
+        VehicleDebugMarkers.show(vehicle, markers);
         return false;
     }
 }

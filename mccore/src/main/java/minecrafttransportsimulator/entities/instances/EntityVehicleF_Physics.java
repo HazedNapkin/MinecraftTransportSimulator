@@ -19,7 +19,7 @@ import minecrafttransportsimulator.mcinterface.IWrapperNBT;
 import minecrafttransportsimulator.mcinterface.IWrapperPlayer;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.systems.ConfigSystem;
-import minecrafttransportsimulator.systems.summoning.VehicleSummonDebug;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 
 /**
  * This class adds the final layer of physics calculations on top of the
@@ -1104,6 +1104,6 @@ public class EntityVehicleF_Physics extends AEntityVehicleE_Powered {
                 box.renderWireframe(this, transform, null, ColorRGB.BLUE);
             }
         }
-        VehicleSummonDebug.render(this, transform);
+        VehicleDebugMarkers.render(this, transform);
     }
 }

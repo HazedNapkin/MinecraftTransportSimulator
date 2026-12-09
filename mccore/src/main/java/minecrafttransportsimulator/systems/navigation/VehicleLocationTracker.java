@@ -1,4 +1,4 @@
-package minecrafttransportsimulator.systems.summoning;
+package minecrafttransportsimulator.systems.navigation;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -18,84 +18,81 @@ import minecrafttransportsimulator.mcinterface.AWrapperWorld;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 
 /**
- * Remembers where every vehicle was last seen, per world, by {@link VehiclePhone#getPhoneID}, so phones can find vehicles
- * whose chunks aren't loaded.  Server only.
+ * Remembers where vehicles were last seen, per world, so anything that needs to find a vehicle whose chunk isn't
+ * loaded, like a vehicle phone, can find it.  Server only.
  * <p>
- * Positions are recorded whenever a vehicle is saved, and kept in memory until the world unloads,
- * when they're written to a file of their own next to the world's MTS data.  They're never sent to clients, so players can't find out where everyone's vehicles are.
- * Vehicles are forgotten when they're picked up, or when a call finds they're no longer where they were
- * last seen, so the file doesn't fill up with vehicles that are long gone.
+ * Each feature that needs this makes its own tracker, with its own file, and records vehicles under whatever ID it
+ * knows them by: phones use the phone ID, which is kept when a vehicle is picked up and placed again, while something
+ * that only cares about one placing of a vehicle could use its {@link EntityVehicleF_Physics#uniqueUUID}.  The feature
+ * calls {@link #update} when it wants a position kept, typically whenever the vehicle is saved, {@link #forget} when
+ * the vehicle is gone for good, and {@link #onWorldUnload} when a world unloads.
+ * <p>
+ * Positions are kept in memory until the world unloads, when they're written to the tracker's file next to the world's
+ * MTS data.  They're never sent to clients, so players can't find out where everyone's vehicles are.
  *
  * @author HazedNapkin
  */
 public final class VehicleLocationTracker {
-    private static final String FILE_NAME = "mtsvehiclelocations.txt";
+    /**Positions closer than this to the one already recorded aren't recorded, so a parked vehicle doesn't mark the file as changed, in blocks.**/
+    private static final double MIN_CHANGE = 1;
 
-    private static final Map<AWrapperWorld, WorldLocations> worlds = new HashMap<>();
+    private final String fileName;
+    private final Map<AWrapperWorld, WorldLocations> worlds = new HashMap<>();
 
-    private VehicleLocationTracker() {
+    /**Makes a tracker that saves to the file with this name, in each world's MTS data folder.**/
+    public VehicleLocationTracker(String fileName) {
+        this.fileName = fileName;
     }
 
-    /**Called whenever a vehicle is saved, like when its chunk unloads, so we know where it was left.**/
-    public static void onVehicleSave(EntityVehicleF_Physics vehicle) {
+    /**Records the vehicle's current position under the ID.  Does nothing on clients.**/
+    public void update(EntityVehicleF_Physics vehicle, UUID id) {
         if (!vehicle.world.isClient()) {
-            update(vehicle);
+            WorldLocations locations = get(vehicle.world);
+            Point3D last = locations.positions.get(id);
+            if (last == null || !last.isDistanceToCloserThan(vehicle.position, MIN_CHANGE)) {
+                locations.positions.put(id, vehicle.position.copy());
+                locations.dirty = true;
+            }
         }
     }
 
-    /**Records the vehicle's current position now.**/
-    static void update(EntityVehicleF_Physics vehicle) {
-        WorldLocations locations = get(vehicle.world);
-        UUID phoneID = VehiclePhone.getPhoneID(vehicle);
-        Point3D last = locations.positions.get(phoneID);
-        if (last == null || !last.isDistanceToCloserThan(vehicle.position, 1)) {
-            locations.positions.put(phoneID, vehicle.position.copy());
-            locations.dirty = true;
+    /**Forgets the vehicle with the ID in this world, for when it's gone for good, like being picked up.  Does nothing on clients.**/
+    public void forget(AWrapperWorld world, UUID id) {
+        if (!world.isClient()) {
+            WorldLocations locations = get(world);
+            if (locations.positions.remove(id) != null) {
+                locations.dirty = true;
+            }
         }
     }
 
-    /**Forgets the vehicle, for when it's been removed from the world for good, like being picked up.**/
-    public static void forget(EntityVehicleF_Physics vehicle) {
-        if (!vehicle.world.isClient()) {
-            forget(vehicle.world, VehiclePhone.getPhoneID(vehicle));
-        }
-    }
-
-    /**Forgets the vehicle in this world.**/
-    static void forget(AWrapperWorld world, UUID vehicleID) {
-        WorldLocations locations = get(world);
-        if (locations.positions.remove(vehicleID) != null) {
-            locations.dirty = true;
-        }
-    }
-
-    /**Where the vehicle was last seen in this world, or null if it never was.**/
-    static Point3D getLastPosition(AWrapperWorld world, UUID vehicleID) {
-        return get(world).positions.get(vehicleID);
+    /**Where the vehicle with the ID was last seen in this world, or null if it never was.  Server only.**/
+    public Point3D getLastPosition(AWrapperWorld world, UUID id) {
+        return get(world).positions.get(id);
     }
 
     /**Saves and forgets the world, for when it unloads.  It's re-read if it loads again.**/
-    static void onWorldUnload(AWrapperWorld world) {
+    public void onWorldUnload(AWrapperWorld world) {
         WorldLocations locations = worlds.remove(world);
         if (locations != null) {
             save(world, locations);
         }
     }
 
-    private static File getFile(AWrapperWorld world) {
-        return new File(world.getDataFile().getParentFile(), FILE_NAME);
+    private File getFile(AWrapperWorld world) {
+        return new File(world.getDataFile().getParentFile(), fileName);
     }
 
     /**
      * Writes the positions if they've changed, one vehicle a line as "uuid x y z".  Writes to a
      * temporary file first and then swaps it in, so a crash mid-save can't leave a half-written file.
      */
-    private static void save(AWrapperWorld world, WorldLocations locations) {
+    private void save(AWrapperWorld world, WorldLocations locations) {
         if (!locations.dirty) {
             return;
         }
         File file = getFile(world);
-        File tempFile = new File(file.getParentFile(), FILE_NAME + ".tmp");
+        File tempFile = new File(file.getParentFile(), fileName + ".tmp");
         try {
             file.getParentFile().mkdirs();
             try (BufferedWriter writer = Files.newBufferedWriter(tempFile.toPath(), StandardCharsets.UTF_8)) {
@@ -113,7 +110,7 @@ public final class VehicleLocationTracker {
     }
 
     /**Reads the world's positions the first time they're needed.**/
-    private static WorldLocations get(AWrapperWorld world) {
+    private WorldLocations get(AWrapperWorld world) {
         return worlds.computeIfAbsent(world, w -> {
             WorldLocations locations = new WorldLocations();
             File file = getFile(w);

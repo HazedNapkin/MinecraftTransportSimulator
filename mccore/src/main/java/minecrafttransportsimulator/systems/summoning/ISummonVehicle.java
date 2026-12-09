@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.systems.navigation.IDrivenVehicle;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
 /**
@@ -112,7 +113,7 @@ interface ISummonVehicle extends IDrivenVehicle {
     List<String> describeShapeBoxes(VehicleShape shape);
 
     /**Shows the markers on it to every client.**/
-    void sendDebugMarkers(List<VehicleSummonDebug.Marker> markers);
+    void sendDebugMarkers(List<VehicleDebugMarkers.Marker> markers);
 
     /**A vehicle saved and removed to be put somewhere else.**/
     interface Saved {

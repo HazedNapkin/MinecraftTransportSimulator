@@ -14,6 +14,7 @@ import minecrafttransportsimulator.entities.instances.PartGroundDevice;
 import minecrafttransportsimulator.jsondefs.JSONCollisionGroup.CollisionType;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleShape.ShapeBox;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -116,8 +117,8 @@ final class SummonPlanReport {
      * Debug markers outlining the shape with the vehicle at the goal: the middle and corners of each box, at its
      * middle height.  Shows what the planner thinks the vehicle covers there.
      */
-    static List<VehicleSummonDebug.Marker> getShapeMarkers(VehicleShape shape, RouteGoal goal) {
-        List<VehicleSummonDebug.Marker> markers = new ArrayList<>();
+    static List<VehicleDebugMarkers.Marker> getShapeMarkers(VehicleShape shape, RouteGoal goal) {
+        List<VehicleDebugMarkers.Marker> markers = new ArrayList<>();
         double sin = Math.sin(Math.toRadians(goal.yaw));
         double cos = Math.cos(Math.toRadians(goal.yaw));
         for (ShapeBox box : shape.boxes) {
@@ -125,11 +126,11 @@ final class SummonPlanReport {
             double x = goal.x + box.x * cos + box.z * sin;
             double z = goal.z - box.x * sin + box.z * cos;
             double y = goal.y + (box.low + box.high) / 2;
-            markers.add(new VehicleSummonDebug.Marker(new Point3D(x, y, z), VehicleSummonDebug.Kind.SHAPE));
+            markers.add(new VehicleDebugMarkers.Marker(new Point3D(x, y, z), VehicleDebugMarkers.Kind.SHAPE));
             for (int corner = 0; corner < 4; ++corner) {
                 double cornerX = x + (corner % 2 == 0 ? box.radius : -box.radius);
                 double cornerZ = z + (corner < 2 ? box.radius : -box.radius);
-                markers.add(new VehicleSummonDebug.Marker(new Point3D(cornerX, y, cornerZ), VehicleSummonDebug.Kind.SHAPE));
+                markers.add(new VehicleDebugMarkers.Marker(new Point3D(cornerX, y, cornerZ), VehicleDebugMarkers.Kind.SHAPE));
             }
         }
         return markers;

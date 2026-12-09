@@ -244,7 +244,7 @@ public final class VehicleSummonManager {
      */
     static boolean isInOtherWorld(AWrapperWorld world, UUID phoneID) {
         for (AWrapperWorld otherWorld : summonWorlds.keySet()) {
-            if (otherWorld != world && (VehiclePhone.getLoadedVehicle(otherWorld, phoneID) != null || VehicleLocationTracker.getLastPosition(otherWorld, phoneID) != null)) {
+            if (otherWorld != world && (VehiclePhone.getLoadedVehicle(otherWorld, phoneID) != null || VehiclePhone.LOCATIONS.getLastPosition(otherWorld, phoneID) != null)) {
                 return true;
             }
         }
@@ -262,7 +262,7 @@ public final class VehicleSummonManager {
         if (summonWorld != null) {
             endCalls(summonWorld);
         }
-        VehicleLocationTracker.onWorldUnload(world);
+        VehiclePhone.LOCATIONS.onWorldUnload(world);
     }
 
     /**Ends every call in the world, leaving the vehicles safe, and forgets it.**/

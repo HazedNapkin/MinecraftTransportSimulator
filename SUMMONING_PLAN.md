@@ -44,7 +44,13 @@ None of this changes behaviour; the scorecard is unchanged.
 
   **Done (2026-12-10), unverified in game.** The guard in `onVehicleTick` now also runs on a vehicle's first tick, so such an aircraft is held at once instead of dropping for up to a second, and a vehicle left driving or flying by a call is parked or held at once too. The per-tick cost is one more comparison.
 - **`VehicleLocationTracker`** finds any vehicle's last saved position, but is keyed by phone ID. Keying it by `uniqueUUID`, or by any ID the caller chooses, would let other features find unloaded vehicles. Look at this with the open `TELEPORT_SPAWN` question in 1.4, which may change which ID survives a teleport.
+
+  **Done (2026-12-10).** It's `navigation/VehicleLocationTracker` now, one instance per feature, each with its own file and keyed by whatever ID its caller chooses. Phones keep theirs in `VehiclePhone.LOCATIONS`, keyed by phone ID and saved to `mtsvehiclelocations.txt` in the same `uuid x y z` lines, so existing saves are read as before. Core's save and pick-up hooks go through `VehiclePhone.onVehicleSave` and `onVehiclePacked`, which record and forget by phone ID. Another feature makes its own tracker and calls `update`, `forget` and `onWorldUnload` from its own hooks; one keyed by `uniqueUUID` would also need a hook in `AEntityVehicleD_Moving.save`.
+
+  On the teleport question, from reading the code: both IDs survive. `phoneUUID` is saved with the vehicle and read back as it is. `uniqueUUID` is saved too, and `AEntityA_Base` only gives a spawned copy a new one if an entity with the old one is still tracked; `remove()` takes the old vehicle out of the tracked map straight away, so the copy keeps it, and would even if it were spawned on the same tick. So whatever clashes when spawning on the same tick is not MTS's own ID; it's still to be found in game, as 1.4 says.
 - **`VehicleSummonDebug` and `PacketVehicleSummonDebug`** draw markers on a vehicle for debugging. Nothing in them is summon-specific except the config switch and the name.
+
+  **Done (2026-12-10).** They're `navigation/VehicleDebugMarkers` and `PacketVehicleDebugMarkerChange` now. The markers always send when asked; the `summonDebug` config stays summoning's policy, checked by `WrapperSummonWorld.isDebugOn` and so by `isDebugEnabled` and `WrapperSummonVehicle.sendDebugMarkers`. The `SPAWN` marker kind is now `START`, with the same ordinal and colour. The config is still named `summonDebug`, as only summoning uses the markers; a feature that adds its own would want its own switch, or a general one replacing it.
 - **Phase 2's job interfaces**: done for vehicle control (`navigation/IDrivenVehicle`). The rest of `ISummonVehicle` is tied to summoning by its saved variable names (`phone_drive`, `phone_fly_held`); flying itself is general now (`FlightAutopilot`).
 - **Phase 5.1's primitive maps** belong in `baseclasses` if they are written, as nothing about them is specific to planning.
 
@@ -97,6 +103,8 @@ Read `tick()` and each phase method once more with this question: on cancel, pla
 **Done (2026-11-17), with one gap left open.** Fixed: an exception thrown in a job no longer escapes into the server tick; the manager now catches it, logs it, parks or holds the vehicle through `VehicleSummonJob.fail()`, and tells the player (`INTERACT_PHONE_FAILED`). Checked and fine: "lost contact" (now covered by 1.1's guard), cancel in every phase, a flight that timed out, player logout and dimension change.
 
 **Open: a vehicle can be lost if the world stops during `TELEPORT_SPAWN`.** Teleporting removes the vehicle on one tick and spawns it from saved data on the next. Forge fires the world unload event after the world has been saved, so if the server stops between those two ticks, the vehicle is in neither the save nor the world. Spawning it from `onWorldUnload` happens after the save, so it does not help. The window is one tick. Fixing it means spawning the copy on the same tick, which the two-tick split exists to avoid (most likely a clash with the old entity's ID). Investigate in game before changing it: find out what goes wrong spawning on the same tick, and whether giving the copy a new `uniqueUUID` is safe now that phones find vehicles by `phoneUUID`.
+
+From reading the code (2026-12-10): the copy keeps both its `phoneUUID` and its `uniqueUUID`, and would keep them if spawned on the same tick, since `remove()` untracks the old `uniqueUUID` at once. See the location tracker under Phase 0. What does go wrong on the same tick is still unknown.
 
 ---
 

@@ -93,7 +93,7 @@ final class WrapperSummonWorld implements ISummonWorld {
 
     @Override
     public Point3D getLastPosition(UUID phoneID) {
-        return VehicleLocationTracker.getLastPosition(world, phoneID);
+        return VehiclePhone.LOCATIONS.getLastPosition(world, phoneID);
     }
 
     @Override
@@ -103,7 +103,7 @@ final class WrapperSummonWorld implements ISummonWorld {
 
     @Override
     public void forgetPosition(UUID phoneID) {
-        VehicleLocationTracker.forget(world, phoneID);
+        VehiclePhone.LOCATIONS.forget(world, phoneID);
     }
 
     @Override
@@ -133,7 +133,12 @@ final class WrapperSummonWorld implements ISummonWorld {
 
     @Override
     public boolean isDebugEnabled() {
-        return VehicleSummonDebug.isEnabled();
+        return isDebugOn();
+    }
+
+    /**True if the summonDebug config is on, which is what decides whether calls show their plans.**/
+    static boolean isDebugOn() {
+        return ConfigSystem.settings.general.summonDebug.value;
     }
 
     @Override

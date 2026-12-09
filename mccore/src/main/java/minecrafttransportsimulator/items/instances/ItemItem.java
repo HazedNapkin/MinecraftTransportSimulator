@@ -37,7 +37,6 @@ import minecrafttransportsimulator.packets.instances.PacketPlayerChatMessage;
 import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
-import minecrafttransportsimulator.systems.summoning.VehicleLocationTracker;
 import minecrafttransportsimulator.systems.summoning.VehiclePhone;
 
 public class ItemItem extends AItemPack<JSONItem> implements IItemEntityInteractable, IItemFood {
@@ -477,7 +476,7 @@ public class ItemItem extends AItemPack<JSONItem> implements IItemEntityInteract
     public static void packVehicle(EntityVehicleF_Physics vehicle, Point3D itemSpawnPosition) {
         vehicle.disconnectAllConnections();
         vehicle.world.spawnItemStack(vehicle.getStack(), itemSpawnPosition, null);
-        VehicleLocationTracker.forget(vehicle);
+        VehiclePhone.onVehiclePacked(vehicle);
         vehicle.remove();
     }
 

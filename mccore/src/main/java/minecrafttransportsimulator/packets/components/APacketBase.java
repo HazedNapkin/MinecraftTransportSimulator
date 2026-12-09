@@ -61,11 +61,11 @@ import minecrafttransportsimulator.packets.instances.PacketTileEntityRoadConnect
 import minecrafttransportsimulator.packets.instances.PacketTileEntitySignalControllerChange;
 import minecrafttransportsimulator.packets.instances.PacketVehicleBeaconChange;
 import minecrafttransportsimulator.packets.instances.PacketVehicleControlNotification;
+import minecrafttransportsimulator.packets.instances.PacketVehicleDebugMarkerChange;
 import minecrafttransportsimulator.packets.instances.PacketVehiclePhoneAction;
 import minecrafttransportsimulator.packets.instances.PacketVehicleDeployment;
 import minecrafttransportsimulator.packets.instances.PacketVehiclePacking;
 import minecrafttransportsimulator.packets.instances.PacketVehicleServerMovement;
-import minecrafttransportsimulator.packets.instances.PacketVehicleSummonDebug;
 import minecrafttransportsimulator.packets.instances.PacketWorldSavedDataRequest;
 import minecrafttransportsimulator.packets.instances.PacketWorldSavedDataUpdate;
 import minecrafttransportsimulator.packloading.PackParser;
@@ -322,6 +322,6 @@ public abstract class APacketBase {
         InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketCameraShake.class);
 
         //Debug packets.
-        InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehicleSummonDebug.class);
+        InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehicleDebugMarkerChange.class);
     }
 }

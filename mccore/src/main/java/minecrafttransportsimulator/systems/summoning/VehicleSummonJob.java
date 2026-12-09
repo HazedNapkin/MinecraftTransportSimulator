@@ -22,6 +22,7 @@ import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
 import minecrafttransportsimulator.systems.navigation.SpeedProfile;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -292,7 +293,7 @@ final class VehicleSummonJob {
      * Markers showing the plan being driven, if summon debugging is on, else null.  They're sent a few ticks into the
      * drive and every so often after: sent as a placed vehicle is spawned, clients don't have it yet and drop them.
      */
-    private List<VehicleSummonDebug.Marker> planMarkers;
+    private List<VehicleDebugMarkers.Marker> planMarkers;
 
     //Driving.
     private Route route;
@@ -1018,22 +1019,22 @@ final class VehicleSummonJob {
      * Markers showing the plan, if summon debugging is on: the route, where it sets off and pulls up, the other places
      * it could have pulled up, and the places the planner that found it aimed to set off from.  Null if debugging is off.
      */
-    private List<VehicleSummonDebug.Marker> getPlanMarkers(RoutePlanner planner) {
+    private List<VehicleDebugMarkers.Marker> getPlanMarkers(RoutePlanner planner) {
         if (!world.isDebugEnabled()) {
             return null;
         }
-        List<VehicleSummonDebug.Marker> markers = VehicleSummonDebug.markers(route.getPoints(), VehicleSummonDebug.Kind.PATH);
-        markers.add(new VehicleSummonDebug.Marker(route.getStart().getGround(), VehicleSummonDebug.Kind.SPAWN));
-        markers.add(new VehicleSummonDebug.Marker(route.getEnd().getGround(), VehicleSummonDebug.Kind.GOAL));
+        List<VehicleDebugMarkers.Marker> markers = VehicleDebugMarkers.markers(route.getPoints(), VehicleDebugMarkers.Kind.PATH);
+        markers.add(new VehicleDebugMarkers.Marker(route.getStart().getGround(), VehicleDebugMarkers.Kind.START));
+        markers.add(new VehicleDebugMarkers.Marker(route.getEnd().getGround(), VehicleDebugMarkers.Kind.GOAL));
         markers.addAll(SummonPlanReport.getShapeMarkers(shape, route.goal));
         for (RouteGoal goal : planner.getGoals()) {
             if (goal != route.goal) {
-                markers.add(new VehicleSummonDebug.Marker(goal.getGround(), VehicleSummonDebug.Kind.CANDIDATE));
+                markers.add(new VehicleDebugMarkers.Marker(goal.getGround(), VehicleDebugMarkers.Kind.CANDIDATE));
             }
         }
         if (planner.getSpawnTargets() != null) {
             for (SpawnSelector.Target target : planner.getSpawnTargets()) {
-                markers.add(new VehicleSummonDebug.Marker(new Point3D(target.x, target.y, target.z), VehicleSummonDebug.Kind.TARGET));
+                markers.add(new VehicleDebugMarkers.Marker(new Point3D(target.x, target.y, target.z), VehicleDebugMarkers.Kind.TARGET));
             }
         }
         return markers;

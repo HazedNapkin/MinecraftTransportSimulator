@@ -1172,6 +1172,28 @@ public class VehicleSummonJobTest {
         call.checkSafe();
     }
 
+    @Test
+    public void aircraftWaitsAboveObstacleUnderWhereItsLanding() {
+        Call call = aircraft(FAR, false);
+        call.runTo(Phase.DESCEND);
+        Point3D under = call.vehicle().getPosition().copy();
+        double[] obstacle = { under.x - 0.5, 0, under.z - 0.5, under.x + 0.5, 2.0, under.z + 0.5 };
+        call.world.things.add(obstacle);
+        double lowest = Double.MAX_VALUE;
+        for (int i = 0; i < 20 * 15; ++i) {
+            call.tick();
+            assertFalse("finished while obstacle was under it", call.done);
+            lowest = Math.min(lowest, call.vehicle().getHeight());
+        }
+        assertTrue("came down to " + lowest + " over obstacle", lowest > 2.0 + 1);
+        assertEquals("waiting", Phase.DESCEND, call.job.getPhase());
+        //Obstacle moves away.  It carries on down.
+        call.world.things.clear();
+        call.finish();
+        assertEquals("teleports", 1, call.world.teleports);
+        checkLanded(call);
+    }
+
     private static final Phase[] FLIGHT_PHASES = { Phase.TELEPORT_SPAWN, Phase.CLIMB, Phase.FLY_TO_PLAYER, Phase.FIND_LANDING, Phase.FLY_TO_LANDING, Phase.DESCEND };
 
     /**Sets up a flight and runs it to the phase, ready to be cut off there: nearby if it's climbing, else from afar.**/

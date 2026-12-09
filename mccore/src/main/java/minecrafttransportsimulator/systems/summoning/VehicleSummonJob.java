@@ -392,9 +392,12 @@ final class VehicleSummonJob {
     private boolean landingTurnsOnWayDown;
     /**True while the descent is held just above the ground for the aircraft to finish turning.**/
     private boolean descentHeld;
-    /**True while the descent is held above a player who's under where it's landing, and how long they've been out from under it.**/
+    /**True while the descent is held above a player or obstacle under where it's landing, and how long it's been clear.**/
     private boolean waitingForPlayer;
     private int playerClearTicks;
+    /**Reusable footprint buffers for checking whether anything is under the landing spot without allocating every tick.**/
+    private final VehicleShape.Columns landingFacing = new VehicleShape.Columns();
+    private final VehicleShape.Columns landingTarget = new VehicleShape.Columns();
     private double lastDescentHeight = Double.MAX_VALUE;
     /**How long the summon flight has been flying the aircraft in, in ticks, and whether it's given up, out of time or blocked.**/
     private int flightTicks;
@@ -1865,7 +1868,7 @@ final class VehicleSummonJob {
                 break;
             }
             case DESCEND: {
-                if (settleTicks == 0 && waitForPlayerUnder(position)) {
+                if (settleTicks == 0 && waitForPlayerUnder(player, position)) {
                     break;
                 }
                 if (descentHeld) {
@@ -1905,16 +1908,17 @@ final class VehicleSummonJob {
     }
 
     /**
-     * Holds the descent above anyone under where the aircraft is landing, and returns true while it's held.  Once
-     * they've been out from under it for {@link #PLAYER_CLEAR_TICKS}, it carries on down as it was.  The flight's
-     * timeout still runs meanwhile, so someone who stays put doesn't keep it up there for ever.
+     * Holds the descent above any player or obstacle under where the aircraft is landing, and returns true while it's
+     * held.  Once the area has been clear for {@link #PLAYER_CLEAR_TICKS}, it carries on down as it was.  The flight's
+     * timeout still runs meanwhile, so something that stays put doesn't keep it up there for ever.
      */
-    private boolean waitForPlayerUnder(Point3D position) {
-        if (isPlayerUnderLanding(position)) {
+    private boolean waitForPlayerUnder(ISummonPlayer caller, Point3D position) {
+        double obstacleTop = getUnderLandingTop(caller, position);
+        if (!Double.isNaN(obstacleTop)) {
             if (!waitingForPlayer) {
                 waitingForPlayer = true;
-                //Hold above their head, or where it is if that's higher.
-                double holdY = Math.max(position.y, landingSpot.y + PLAYER_HEIGHT + PLAYER_HEAD_CLEARANCE - shape.bottom);
+                //Hold above the player or obstacle, or where it is if that's higher.
+                double holdY = Math.max(position.y, obstacleTop + PLAYER_HEAD_CLEARANCE - shape.bottom);
                 flyTo(new Point3D(landingSpot.x, holdY, landingSpot.z), DESCEND_SPEED);
             }
             playerClearTicks = 0;
@@ -1935,25 +1939,44 @@ final class VehicleSummonJob {
     }
 
     /**
-     * True if any player is under where the aircraft is landing: in a block column it covers there, turned either the
-     * way it's facing or the way it'll land, between the ground and it.
+     * Returns the top Y of any player or obstacle under where the aircraft is landing (in a block column it covers
+     * there, turned either the way it's facing or the way it'll land, between the ground and it), or NaN if clear.
      */
-    private boolean isPlayerUnderLanding(Point3D position) {
+    private double getUnderLandingTop(ISummonPlayer caller, Point3D position) {
         double reach = shape.radius() + PLAYER_RADIUS + 1;
         Point3D min = new Point3D(landingSpot.x - reach, landingSpot.y - 1, landingSpot.z - reach);
         Point3D max = new Point3D(landingSpot.x + reach, position.y + shape.top, landingSpot.z + reach);
         List<Point3D> players = world.getPlayersWithin(min, max);
-        if (players.isEmpty()) {
-            return false;
+        world.getObstaclesWithin(min, max, caller.getID(), vehicle, obstacles);
+        if (players.isEmpty() && obstacles.isEmpty()) {
+            return Double.NaN;
         }
-        List<VehicleShape.Column> facing = shape.getFootprint(landingSpot.x, landingSpot.z, vehicle.getYaw(), PLAYER_RADIUS);
-        List<VehicleShape.Column> landing = shape.getFootprint(landingSpot.x, landingSpot.z, landingYaw, PLAYER_RADIUS);
+        shape.getFootprint(landingSpot.x, landingSpot.z, vehicle.getYaw(), PLAYER_RADIUS, landingFacing);
+        shape.getFootprint(landingSpot.x, landingSpot.z, landingYaw, PLAYER_RADIUS, landingTarget);
+        double highest = Double.NaN;
         for (Point3D player : players) {
             //Every block column the player stands in.
-            for (int corner = 0; corner < 4; ++corner) {
-                int x = (int) Math.floor(player.x + ((corner & 1) == 0 ? -PLAYER_RADIUS : PLAYER_RADIUS));
-                int z = (int) Math.floor(player.z + ((corner & 2) == 0 ? -PLAYER_RADIUS : PLAYER_RADIUS));
-                if (covers(facing, x, z) || covers(landing, x, z)) {
+            if (overlapsFootprint(player.x - PLAYER_RADIUS, player.z - PLAYER_RADIUS, player.x + PLAYER_RADIUS, player.z + PLAYER_RADIUS)) {
+                double top = Math.max(landingSpot.y + PLAYER_HEIGHT, player.y + PLAYER_HEIGHT);
+                highest = Double.isNaN(highest) ? top : Math.max(highest, top);
+            }
+        }
+        for (double[] box : obstacles) {
+            if (overlapsFootprint(box[0], box[2], box[3], box[5])) {
+                highest = Double.isNaN(highest) ? box[4] : Math.max(highest, box[4]);
+            }
+        }
+        return highest;
+    }
+
+    private boolean overlapsFootprint(double minX, double minZ, double maxX, double maxZ) {
+        int x0 = (int) Math.floor(minX);
+        int x1 = (int) Math.floor(maxX);
+        int z0 = (int) Math.floor(minZ);
+        int z1 = (int) Math.floor(maxZ);
+        for (int x = x0; x <= x1; ++x) {
+            for (int z = z0; z <= z1; ++z) {
+                if (covers(landingFacing, x, z) || covers(landingTarget, x, z)) {
                     return true;
                 }
             }
@@ -1961,9 +1984,9 @@ final class VehicleSummonJob {
         return false;
     }
 
-    private static boolean covers(List<VehicleShape.Column> footprint, int x, int z) {
-        for (VehicleShape.Column column : footprint) {
-            if (column.x == x && column.z == z) {
+    private static boolean covers(VehicleShape.Columns footprint, int x, int z) {
+        for (int i = 0; i < footprint.count; ++i) {
+            if (footprint.x[i] == x && footprint.z[i] == z) {
                 return true;
             }
         }

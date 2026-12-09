@@ -185,21 +185,55 @@ public final class DriveControls {
             controls.brake = 1;
         } else {
             controls.neutral = false;
-            //Only steer once MTS sees it going the way it's meant to, or it'd turn the wrong way.
-            if (goingInReverse != command.reverse && speed >= STEER_SETTLE_SPEED) {
-                controls.straightened = true;
-                controls.rudder = 0;
-            } else {
-                controls.straightened = false;
-                controls.rudder = Math.rint(command.rudder / RUDDER_STEP) * RUDDER_STEP;
-            }
+            steer(command, speed, goingInReverse);
             setPedals(command, speed);
         }
+        remember(speed);
+        return controls;
+    }
+
+    /**
+     * Works out the controls to stop within the distance, in blocks, rather than go on as the command says, as when
+     * giving way: see {@link GiveWay}.  It steers along the route as the command says, lets go of the throttle, and
+     * brakes just hard enough to stop there, or fully once it's all but stopped, to hold it.  It never parks.
+     */
+    public Controls stopWithin(PathTracker.Command command, double speed, boolean goingInReverse, double distance) {
+        learn(speed);
+        controls.park = false;
+        controls.parkReason = null;
+        controls.neutral = false;
+        steer(command, speed, goingInReverse);
+        controls.throttle = 0;
+        double wanted = distance > 0 ? speed * speed / (2 * distance) : MAX_BRAKING;
+        if (speed < HOLD_SPEED) {
+            controls.brake = 1;
+        } else if (wanted < coasting + BRAKE_THRESHOLD) {
+            //It slows about that much on its own.
+            controls.brake = 0;
+        } else {
+            controls.brake = Math.min(1, step((wanted - coasting) / braking));
+        }
+        remember(speed);
+        return controls;
+    }
+
+    /**Steers as the command says, but only once MTS sees it going the way it's meant to, or it'd turn the wrong way.**/
+    private void steer(PathTracker.Command command, double speed, boolean goingInReverse) {
+        if (goingInReverse != command.reverse && speed >= STEER_SETTLE_SPEED) {
+            controls.straightened = true;
+            controls.rudder = 0;
+        } else {
+            controls.straightened = false;
+            controls.rudder = Math.rint(command.rudder / RUDDER_STEP) * RUDDER_STEP;
+        }
+    }
+
+    /**Remembers what it did this tick, and how fast it was going, to learn from next tick.**/
+    private void remember(double speed) {
         lastSpeed = speed;
         lastThrottle = controls.throttle;
         lastBrake = controls.brake;
         ticksOffThrottle = controls.throttle > 0 ? 0 : ticksOffThrottle + 1;
-        return controls;
     }
 
     /**

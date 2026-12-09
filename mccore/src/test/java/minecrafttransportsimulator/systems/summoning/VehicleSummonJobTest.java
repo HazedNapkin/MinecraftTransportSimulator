@@ -12,9 +12,14 @@ import java.util.function.Consumer;
 
 import org.junit.Test;
 
+import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
+import minecrafttransportsimulator.systems.navigation.GiveWay;
+import minecrafttransportsimulator.systems.navigation.PoseChecker;
+import minecrafttransportsimulator.systems.navigation.Route;
+import minecrafttransportsimulator.systems.navigation.TerrainMap;
 import minecrafttransportsimulator.systems.summoning.VehicleSummonJob.Phase;
 
 /**
@@ -34,6 +39,10 @@ public class VehicleSummonJobTest {
     private static final double NEAR = 15;
     /**How near the player a vehicle that's arrived should be, in blocks from its origin.**/
     private static final double ARRIVED_DISTANCE = 6;
+    /**Half the width of the player, which no part of the vehicle may come within of where they stand.**/
+    private static final double PLAYER_RADIUS = 0.3;
+    /**How far ahead along its route the player steps into a vehicle's way, in blocks: further than it takes to stop.**/
+    private static final double STEP_IN_AHEAD = 14;
 
     /**One call, in its world, run a tick at a time.**/
     private static final class Call {
@@ -251,6 +260,93 @@ public class VehicleSummonJobTest {
         assertEquals("teleports", 0, call.world.teleports);
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_STUCK);
         call.vehicle().jammed = false;
+        call.checkSafe();
+    }
+
+    //-----THE CALLER IN THE WAY-----
+
+    /**
+     * Runs a call until the vehicle's driving in, then moves the player onto its route the distance ahead of it.
+     * Returns where they were.
+     */
+    private static Point3D stepIntoTheWay(Call call, double ahead) {
+        call.runTo(Phase.DRIVE);
+        for (int i = 0; i < 10; ++i) {
+            call.tick();
+        }
+        Route route = call.job.getRoute();
+        Point3D position = call.vehicle().getPosition();
+        int nearest = 0;
+        for (int i = 0; i < route.poses.size(); ++i) {
+            Route.Pose pose = route.poses.get(i);
+            if (Math.hypot(pose.x - position.x, pose.z - position.z) < Math.hypot(route.poses.get(nearest).x - position.x, route.poses.get(nearest).z - position.z)) {
+                nearest = i;
+            }
+        }
+        int index = nearest + (int) Math.round(ahead / 0.5);
+        assertTrue("route long enough to step into", index < route.poses.size() - 10);
+        Route.Pose pose = route.poses.get(index);
+        Point3D from = call.player.position.copy();
+        call.player.position.set(pose.x, pose.y, pose.z);
+        return from;
+    }
+
+    /**How near the player any part of the vehicle is, across the ground.**/
+    private static double nearestToPlayer(Call call) {
+        FakeSummonVehicle vehicle = call.vehicle();
+        ArrivalPlanner gaps = new ArrivalPlanner(new PoseChecker(new TerrainMap(call.world.terrain), vehicle.type.shape), new ArrivalPlanner.Settings(), call.player.position, 0);
+        return gaps.getNearestDistance(vehicle.getPosition().x, vehicle.getPosition().z, vehicle.getYaw());
+    }
+
+    @Test
+    public void callerSteppingIntoTheWayIsWaitedFor() {
+        Call call = openGround(FAR);
+        Point3D from = stepIntoTheWay(call, STEP_IN_AHEAD);
+        int messages = call.player.messages.size();
+        double nearest = Double.MAX_VALUE;
+        for (int i = 0; i < 20 * 8; ++i) {
+            call.tick();
+            assertFalse("finished while they were in the way", call.done);
+            nearest = Math.min(nearest, nearestToPlayer(call));
+        }
+        assertEquals("waiting", Phase.DRIVE, call.job.getPhase());
+        assertEquals("stopped", 0, call.vehicle().getSpeed(), 0.05);
+        assertTrue("came " + nearest + " from them", nearest > PLAYER_RADIUS);
+        assertEquals("told them anything", messages, call.player.messages.size());
+        //They step back out of the way.  It carries on and pulls up by them.
+        call.player.position.set(from.x, from.y, from.z);
+        call.finish();
+        assertEquals("teleports", 1, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+    }
+
+    @Test
+    public void callerStayingInTheWayStopsTheCall() {
+        Call call = openGround(FAR);
+        stepIntoTheWay(call, STEP_IN_AHEAD);
+        double[] nearest = { Double.MAX_VALUE };
+        int[] ticks = { 0 };
+        call.runUntil(() -> {
+            nearest[0] = Math.min(nearest[0], nearestToPlayer(call));
+            ++ticks[0];
+            return false;
+        });
+        assertTrue("finished", call.done);
+        assertTrue("waited " + ticks[0] + " ticks", ticks[0] > new GiveWay.Settings().maxWaitTicks);
+        assertTrue("came " + nearest[0] + " from them", nearest[0] > PLAYER_RADIUS);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_BLOCKED);
+        call.checkSafe();
+    }
+
+    @Test
+    public void callerSteppingInRightInFrontIsNotRunOver() {
+        //Closer than it can stop from full speed: it stops as soon as it can, and mustn't count it as arriving.
+        Call call = openGround(FAR);
+        stepIntoTheWay(call, 4);
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_BLOCKED);
         call.checkSafe();
     }
 

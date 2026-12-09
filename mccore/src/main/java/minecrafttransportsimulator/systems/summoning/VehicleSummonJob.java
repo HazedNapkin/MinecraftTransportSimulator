@@ -10,6 +10,7 @@ import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
+import minecrafttransportsimulator.systems.navigation.GiveWay;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
@@ -95,12 +96,11 @@ final class VehicleSummonJob {
     /**Extra time allowed on long routes for starting the engine and slowing down at the end, in seconds.**/
     private static final double DRIVE_TIMEOUT_MARGIN = 10;
     /**
-     * How close the front of a vehicle driving in may get to a player in its way before it stops, in blocks, and how
-     * far beyond its sides they still count as in its way.  Routes keep off the player, so this is only for when
-     * they've walked into its way.
+     * Half the width of a player and their height, in blocks, for looking out for the caller in the vehicle's way.
+     * Routes keep this far off the player, so it's only them walking into its way that stops it: see {@link GiveWay}.
      */
-    private static final double STOP_FRONT_DISTANCE = 1.5;
-    private static final double STOP_SIDE_MARGIN = 0.3;
+    private static final double PLAYER_RADIUS = 0.3;
+    private static final double PLAYER_HEIGHT = 1.8;
     private static final int LANDING_RADIUS = 20;
     /**
      * Longest an aircraft may spend flying in before it's put on the ground in front of the player instead, in ticks.
@@ -190,6 +190,8 @@ final class VehicleSummonJob {
     /**The speeds planned along the route, and what steers the vehicle along it.**/
     private SpeedProfile profile;
     private PathTracker tracker;
+    /**Has the vehicle wait for the caller if they're in its way, made afresh for each route.**/
+    private GiveWay giveWay;
     /**What the driver does with the controls each tick, made afresh for each route: see {@link DriveControls}.**/
     private DriveControls driver;
     /**How the drive's going, kept if summon debugging is on, else null.**/
@@ -342,6 +344,11 @@ final class VehicleSummonJob {
     /**What step the call is at, for tests.**/
     Phase getPhase() {
         return phase;
+    }
+
+    /**The route being driven, or null if none, for tests.**/
+    Route getRoute() {
+        return route;
     }
 
     /**True while the summon flight is flying the aircraft in, or holding it while we find it somewhere to go after timing out.**/
@@ -833,6 +840,7 @@ final class VehicleSummonJob {
         vehicle.setRudder(startRudder);
         tracker.setRudder(startRudder);
         driver = new DriveControls(BRAKING);
+        giveWay = new GiveWay(new GiveWay.Settings());
         //Mark it as driven, so it's parked if this call goes without letting go, and have MTS change gear up and down
         //as it goes, as it does for automatic gearboxes, or it'd stay in first.
         vehicle.beginDriving();
@@ -864,10 +872,26 @@ final class VehicleSummonJob {
         }
         //Get into gear for the way it's going, then steer and keep to the planned speed: see DriveControls.
         boolean shifting = !command.pivot && vehicle.shiftFor(command.reverse, speed);
+        GiveWay.State way = giveWayToPlayer(player, command, speed);
+        if (way == GiveWay.State.GAVE_UP) {
+            reportDrive(player, "player in the way", command, speed);
+            park();
+            message(player, LanguageSystem.INTERACT_PHONE_BLOCKED);
+            return true;
+        }
+        if (way == GiveWay.State.WAITING) {
+            //Stop short of them, or where it next changes direction if that's sooner, and hold there.
+            double stopDistance = Math.min(giveWay.getStopDistance(command.along), Math.max(0, command.legRemaining));
+            applyControls(driver.stopWithin(command, speed, vehicle.isGoingInReverse(), stopDistance));
+            //Waiting for them isn't being stuck, and the time it takes isn't the drive's.
+            directionChangeTick = phaseTicks;
+            lastProgressPosition = position.copy();
+            ++driveTimeout;
+            return checkProgress(player, position);
+        }
         DriveControls.Controls controls = driver.update(command, speed, vehicle.isGoingInReverse(), shifting);
-        boolean playerInTheWay = !controls.park && !command.pivot && isPlayerInTheWay(player, command.reverse);
-        if (controls.park || playerInTheWay) {
-            reportDrive(player, controls.park ? controls.parkReason : "player in the way", command, speed);
+        if (controls.park) {
+            reportDrive(player, controls.parkReason, command, speed);
             park();
             message(player, LanguageSystem.INTERACT_PHONE_ARRIVED);
             return true;
@@ -925,15 +949,19 @@ final class VehicleSummonJob {
     }
 
     /**
-     * True if the player is right in front of the vehicle, or right behind it if it's backing up, where it's about to
-     * drive into them.  Routes keep off the player, but they may have moved since it was planned.  Only just ahead
-     * counts: a vehicle pulling up alongside them passes its nose close by, and stopping then would leave it short.
+     * Looks along the route ahead, as far as it takes to stop and a bit, for the player, and says whether to carry on,
+     * wait for them, or give up waiting.  Routes keep off the player, but they may have walked into its way since it
+     * was planned.  Turning on the spot it doesn't look, as it doesn't go anywhere.
      */
-    private boolean isPlayerInTheWay(ISummonPlayer player, boolean reverse) {
-        Point3D local = player.getPosition().copy().subtract(vehicle.getPosition()).reOrigin(vehicle.getOrientation());
-        boolean atHeight = local.y > shape.bottom - 2 && local.y < shape.top;
-        boolean inLine = reverse ? local.z < 0 && -local.z < shape.back + STOP_FRONT_DISTANCE : local.z > 0 && local.z < shape.front + STOP_FRONT_DISTANCE;
-        return atHeight && inLine && Math.abs(local.x) < shape.side + STOP_SIDE_MARGIN;
+    private GiveWay.State giveWayToPlayer(ISummonPlayer player, PathTracker.Command command, double speed) {
+        double blockedAt = -1;
+        double lookahead = 0;
+        if (!command.pivot) {
+            lookahead = giveWay.getLookahead(driver.getStoppingDistance(speed));
+            Point3D playerPosition = player.getPosition();
+            blockedAt = GiveWay.findBlocked(route, profile.distances, shape, command.along, lookahead, playerPosition.x, playerPosition.y, playerPosition.z, PLAYER_RADIUS, PLAYER_HEIGHT);
+        }
+        return giveWay.update(blockedAt, command.along, lookahead);
     }
 
     /**

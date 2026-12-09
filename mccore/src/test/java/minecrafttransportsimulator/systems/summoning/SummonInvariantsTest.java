@@ -8,6 +8,7 @@ import java.util.List;
 import org.junit.Test;
 
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
+import minecrafttransportsimulator.systems.navigation.GiveWay;
 import minecrafttransportsimulator.systems.navigation.HybridSearch;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
@@ -37,6 +38,8 @@ public class SummonInvariantsTest {
     private static final double CURVATURE_TOLERANCE = 1.05;
     /**Half the width of the player, which no part of the vehicle may come within of where they stand.**/
     private static final double PLAYER_RADIUS = 0.3;
+    /**How tall the player is, in blocks.**/
+    private static final double PLAYER_HEIGHT = 1.8;
 
     /**A summon to check: a vehicle at a place.**/
     private static final class Case {
@@ -169,6 +172,16 @@ public class SummonInvariantsTest {
                 broken.add(String.format("%s: goes from height %d to %d at pose %d", name, last.y, pose.y, i));
                 break;
             }
+        }
+
+        //Driving it, it never finds the player in its way where they stand, or it'd stop and wait for them.
+        double[] distances = new double[poses.size()];
+        for (int i = 1; i < poses.size(); ++i) {
+            distances[i] = distances[i - 1] + Math.hypot(poses.get(i).x - poses.get(i - 1).x, poses.get(i).z - poses.get(i - 1).z);
+        }
+        double blockedAt = GiveWay.findBlocked(route, distances, each.vehicle.shape, 0, Double.MAX_VALUE, each.place.player.x, each.place.player.y, each.place.player.z, PLAYER_RADIUS, PLAYER_HEIGHT);
+        if (blockedAt >= 0) {
+            broken.add(String.format("%s: finds the player in its way %.1f along", name, blockedAt));
         }
     }
 

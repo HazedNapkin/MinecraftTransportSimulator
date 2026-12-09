@@ -16,6 +16,9 @@ import minecrafttransportsimulator.mcinterface.AWrapperWorld;
  * Heights are whole blocks, and a wheel at height y may really be up to half a block higher: on a bottom slab or a
  * carpet on the ground at y, which it rolls over, or on a bottom slab at y with nothing under it, like a slab bridge.
  * Both are lower than {@link #STEP_CLEARANCE}, so the body is checked clear of them either way.
+ * <p>
+ * What counts as ground goes by the {@link Medium} of the vehicle it's planning for.  On water, the surface is the top
+ * of the top liquid block, as MTS floats a vehicle on any liquid block as if it were a full one, whatever its level.
  *
  * @author HazedNapkin
  */
@@ -28,7 +31,7 @@ public final class TerrainMap {
     public static final double STEP_CLEARANCE = 0.6;
     /**
      * Fewest blocks a low top like a bottom slab must be above solid ground to count as ground with nothing solid under
-     * it (see {@link #isGround}).  Three, so planning's usual looks one and two blocks above the ground need no lookup
+     * it (see {@link #isLandGround}).  Three, so planning's usual looks one and two blocks above the ground need no lookup
      * to rule a low top out.
      */
     private static final int LOW_TOP_DROP = 3;
@@ -36,6 +39,8 @@ public final class TerrainMap {
     private static final int UNKNOWN = -1;
 
     private final ITerrainQuery query;
+    /**What counts as ground: solid tops, water surfaces, or both.**/
+    private final Medium medium;
     /**
      * What each block is, as {@link ITerrainQuery#getBlock} flags.  Solid and liquid are asked together, as they're one
      * lookup.  Planning asks these caches millions of times a plan, so they're primitive maps that allocate nothing.
@@ -46,8 +51,19 @@ public final class TerrainMap {
     /**Whether each chunk is loaded, keyed by {@link VehicleShape#columnKey(int, int)} of the chunk, as 1 or 0.**/
     private final LongIntMap loadedCache = new LongIntMap();
 
+    /**What a land vehicle can drive on, as nearly every vehicle is.**/
     public TerrainMap(ITerrainQuery query) {
+        this(query, Medium.LAND);
+    }
+
+    /**What a vehicle of the medium can drive on.**/
+    public TerrainMap(ITerrainQuery query, Medium medium) {
         this.query = query;
+        this.medium = medium;
+    }
+
+    public Medium getMedium() {
+        return medium;
     }
 
     /**Returns true if the block has a solid top to stand on.**/
@@ -60,15 +76,48 @@ public final class TerrainMap {
     }
 
     /**
-     * Returns true if a wheel can rest at height y in the column, leaving aside what's above: on the solid top of the
-     * block below, or on a low top in the block itself, like a bottom slab with nothing under it.
+     * Returns true if the vehicle can rest at height y in the column, leaving aside what's above: on ground for a land
+     * vehicle ({@link #isLandGround}), on a water surface for one that floats ({@link #isWaterSurface}), or either for
+     * one that does both.
+     */
+    public boolean isGround(int x, int y, int z) {
+        switch (medium) {
+            case WATER:
+                return isWaterSurface(x, y, z);
+            case AMPHIBIOUS:
+                return isLandGround(x, y, z) || isWaterSurface(x, y, z);
+            default:
+                return isLandGround(x, y, z);
+        }
+    }
+
+    /**
+     * Returns true if a vehicle can be put at height y in the column: on the solid top of the block below, or for one
+     * that floats, on a water surface.  Stricter than {@link #isGround}, as it's not on anything a wheel rolls over.
+     */
+    public boolean isParkingGround(int x, int y, int z) {
+        return (medium.onLand && isSolid(x, y - 1, z)) || (medium.onWater && isWaterSurface(x, y, z));
+    }
+
+    /**
+     * Returns true if height y in the column is the top of water: liquid in the block below, and nothing liquid or
+     * standing on it in the block itself.  MTS floats a vehicle on any liquid block as if it were full, so that's where
+     * one rests.  Unlike on land, nothing low is rolled over: a slab on the water is in the way of a hull.
+     */
+    public boolean isWaterSurface(int x, int y, int z) {
+        return (getBlock(x, y - 1, z) & ITerrainQuery.LIQUID) != 0 && (getBlock(x, y, z) & (ITerrainQuery.LIQUID | ITerrainQuery.SOLID | ITerrainQuery.LOW_TOP)) == 0;
+    }
+
+    /**
+     * Returns true if a wheel, or someone's feet, can rest at height y in the column, leaving aside what's above: on
+     * the solid top of the block below, or on a low top in the block itself, like a bottom slab with nothing under it.
      * <p>
      * Low tops only count over liquid, or over a drop at least {@link #LOW_TOP_DROP} blocks deep, as a slab bridge is.
      * Planning keeps asking about the heights just above the ground, and looking for a low top there would cost a world
      * lookup each, for slab decks low over dry ground, which are rare and are left out.  Of the blocks still to ask
      * about, those already known are asked first, so mostly none costs a lookup; the order doesn't change the answer.
      */
-    public boolean isGround(int x, int y, int z) {
+    public boolean isLandGround(int x, int y, int z) {
         int below = getBlock(x, y - 1, z);
         if ((below & ITerrainQuery.SOLID) != 0) {
             return true;
@@ -91,7 +140,8 @@ public final class TerrainMap {
         return true;
     }
 
-    private boolean isLowTop(int x, int y, int z) {
+    /**Returns true if the block has a low flat top inside it, like a bottom slab: see {@link ITerrainQuery#LOW_TOP}.**/
+    public boolean isLowTop(int x, int y, int z) {
         return (getBlock(x, y, z) & ITerrainQuery.LOW_TOP) != 0;
     }
 
@@ -137,8 +187,9 @@ public final class TerrainMap {
     }
 
     /**
-     * Returns true if a wheel can rest at height y in the column ({@link #isGround}), with headroom blocks clear above
-     * it from {@link #STEP_CLEARANCE} up.  Liquid and unloaded columns never count.
+     * Returns true if the vehicle can rest at height y in the column ({@link #isGround}), with headroom blocks clear
+     * above it from {@link #STEP_CLEARANCE} up.  Unloaded columns never count, nor liquid at the height itself, so
+     * nothing is planned to be under water.
      */
     public boolean isSurface(int x, int y, int z, double headroom) {
         return isLoaded(x, z) && isGround(x, y, z) && !isLiquid(x, y, z) && isClear(x, y, z, STEP_CLEARANCE, headroom);

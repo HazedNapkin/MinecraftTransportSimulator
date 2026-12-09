@@ -70,6 +70,28 @@ public class TerrainMapTest {
     }
 
     @Test
+    public void waterIsASurfaceOnlyForWhatFloats() {
+        //Water two deep at x = 1 and 2, its top level with the ground, with a bottom slab on it at x = 2.
+        FakeTerrain terrain = FakeTerrain.flat(4).fillWater(1, -2, -4, 2, -1, 4).fillPartial(2, 0, 0, 2, 0, 0, 8);
+        TerrainMap land = new TerrainMap(terrain);
+        TerrainMap water = new TerrainMap(terrain, Medium.WATER);
+        TerrainMap both = new TerrainMap(terrain, Medium.AMPHIBIOUS);
+        assertFalse(land.isSurface(1, 0, 0, 2));
+        assertTrue(water.isSurface(1, 0, 0, 2));
+        assertTrue(both.isSurface(1, 0, 0, 2));
+        //Not on the water under its top, nor on the ground beside it for a boat.
+        assertFalse(water.isSurface(1, -1, 0, 2));
+        assertFalse(water.isSurface(0, 0, 0, 2));
+        assertTrue(both.isSurface(0, 0, 0, 2));
+        //A slab on the water is a bridge for wheels, but in the way of a hull.
+        assertTrue(land.isGround(2, 0, 0));
+        assertFalse(water.isGround(2, 0, 0));
+        assertTrue(water.isParkingGround(1, 0, 0));
+        assertFalse(land.isParkingGround(1, 0, 0));
+        assertTrue(both.isParkingGround(0, 0, 0));
+    }
+
+    @Test
     public void partialTopsAreWholeAndLowOrNearlyFull() {
         assertEquals(AWrapperWorld.BLOCK_SOLID_TOP, AWrapperWorld.getPartialTopFlags(0, 0, 0, 1, 15 / 16D, 1));
         assertEquals(AWrapperWorld.BLOCK_LOW_TOP, AWrapperWorld.getPartialTopFlags(0, 0, 0, 1, 0.5, 1));

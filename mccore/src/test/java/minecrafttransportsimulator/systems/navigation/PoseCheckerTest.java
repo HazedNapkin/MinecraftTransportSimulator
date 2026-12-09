@@ -31,6 +31,26 @@ public class PoseCheckerTest {
     }
 
     @Test
+    public void eachMediumParksAndDrivesOnlyOnItsOwn() {
+        //A lake for x >= 3, its top level with the ground.
+        FakeTerrain terrain = FakeTerrain.flat(30).fillWater(3, -2, -30, 30, -1, 30);
+        PoseChecker land = checker(terrain);
+        PoseChecker boat = new PoseChecker(new TerrainMap(terrain, Medium.WATER), TestShapes.car());
+        PoseChecker both = new PoseChecker(new TerrainMap(terrain, Medium.AMPHIBIOUS), TestShapes.car());
+        assertTrue(land.canPark(-5.5, 0, 0.5, 0));
+        assertFalse(land.canPark(10.5, 0, 0.5, 0));
+        assertFalse(land.canDrive(10.5, 0, 0.5, 0));
+        assertFalse(boat.canPark(-5.5, 0, 0.5, 0));
+        assertTrue(boat.canPark(10.5, 0, 0.5, 0));
+        assertTrue(boat.canDrive(10.5, 0, 0.5, 0));
+        //Half on the bank and half in the water: aground for a boat, fine for an amphibious vehicle to drive.
+        assertFalse(boat.canDrive(3.0, 0, 0.5, 90));
+        assertTrue(both.canDrive(3.0, 0, 0.5, 90));
+        assertTrue(both.canPark(-5.5, 0, 0.5, 0));
+        assertTrue(both.canPark(10.5, 0, 0.5, 0));
+    }
+
+    @Test
     public void landsAsItWouldLikeOnOpenGround() {
         double[] yaw = checker(FakeTerrain.flat(30)).findLandingYaw(0.5, 0, 0.5, 30, 0, FROM_Y);
         assertEquals(30, yaw[0], 1e-9);

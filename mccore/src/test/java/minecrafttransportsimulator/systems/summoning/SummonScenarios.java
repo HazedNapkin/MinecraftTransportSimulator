@@ -10,6 +10,7 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.CountingTerrain;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
+import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
@@ -35,6 +36,8 @@ final class SummonScenarios {
         final SimVehicle.Spec dynamics;
         /**True if it's only summoned at places that name it, as it's there to show one thing.**/
         final boolean onlyWhereNamed;
+        /**What it drives on: land, water or both.**/
+        Medium medium = Medium.LAND;
 
         /**
          * A box of a vehicle, length by width by height, its middle centerZ ahead of its origin, with a wheel near each

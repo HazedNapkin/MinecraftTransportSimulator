@@ -9,6 +9,7 @@ import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
+import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -206,6 +207,11 @@ final class FakeSummonVehicle implements ISummonVehicle {
     @Override
     public VehicleKinematics getKinematics() {
         return type.kinematics;
+    }
+
+    @Override
+    public Medium getMedium() {
+        return type.medium;
     }
 
     @Override

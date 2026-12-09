@@ -1,6 +1,9 @@
 package minecrafttransportsimulator.systems.navigation;
 
+import minecrafttransportsimulator.entities.instances.APart;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
+import minecrafttransportsimulator.entities.instances.PartGroundDevice;
+import minecrafttransportsimulator.entities.instances.PartPropeller;
 
 /**
  * How a ground vehicle turns, following MTS's own steering in AEntityVehicleD_Moving.getTurningForce().
@@ -59,8 +62,34 @@ public final class VehicleKinematics {
      */
     public static VehicleKinematics of(EntityVehicleF_Physics vehicle) {
         double wheelbase = vehicle.definition.motorized.hasPermanentSkidSteer ? 1 : vehicle.groundDeviceCollective.getTurningWheelbase();
+        if (wheelbase == 0) {
+            wheelbase = getWaterWheelbase(vehicle);
+        }
         int maxUp = (int) Math.floor(vehicle.groundDeviceCollective.getMaxStepHeight());
         return new VehicleKinematics(wheelbase, vehicle.speedFactor, vehicle.steeringForceFactorVar.currentValue, vehicle.steeringForceIgnoresSpeedVar.isActive, maxUp);
+    }
+
+    /**
+     * The wheelbase MTS steers a boat by on water, for one that isn't on it now, like a boat pulled up on the bank:
+     * with no wheels on the ground, {@code getTurningWheelbase} spans its propellers and its ground devices, if a
+     * propeller is in the water.  Out of the water none is, so it'd say the boat can't steer, though it can once it's
+     * placed on the water to drive in.  0 if it has no propeller to push it on water.
+     */
+    private static double getWaterWheelbase(EntityVehicleF_Physics vehicle) {
+        double front = 0;
+        double rear = 0;
+        boolean hasPropeller = false;
+        for (APart part : vehicle.allParts) {
+            if (part instanceof PartPropeller && part.isActiveVar.isActive && !((PartPropeller) part).definition.propeller.isRotor) {
+                hasPropeller = true;
+                front = Math.max(front, part.localOffset.z);
+                rear = Math.min(rear, part.localOffset.z);
+            } else if (part instanceof PartGroundDevice) {
+                front = Math.max(front, ((PartGroundDevice) part).wheelbasePoint.z);
+                rear = Math.min(rear, ((PartGroundDevice) part).wheelbasePoint.z);
+            }
+        }
+        return hasPropeller ? front - rear : 0;
     }
 
     /**True if the vehicle can steer at all.**/

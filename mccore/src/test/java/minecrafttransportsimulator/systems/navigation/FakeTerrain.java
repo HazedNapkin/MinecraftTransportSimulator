@@ -97,6 +97,24 @@ public final class FakeTerrain implements ITerrainQuery {
         return this;
     }
 
+    /**
+     * Fills the box, corners included, with water in place of whatever was there, which collides with nothing.  For a
+     * lake in flat ground, fill y = -1 with water, so its surface is level with the ground's, and the bed below with blocks.
+     */
+    public FakeTerrain fillWater(int x1, int y1, int z1, int x2, int y2, int z2) {
+        for (int x = Math.min(x1, x2); x <= Math.max(x1, x2); ++x) {
+            for (int y = Math.min(y1, y2); y <= Math.max(y1, y2); ++y) {
+                for (int z = Math.min(z1, z2); z <= Math.max(z1, z2); ++z) {
+                    int index = indexToSet(x, y, z);
+                    solid.clear(index);
+                    partialTops.put(index, 0);
+                    liquid.set(index);
+                }
+            }
+        }
+        return this;
+    }
+
     @Override
     public int getBlock(int x, int y, int z) {
         int index = index(x, y, z);

@@ -4,13 +4,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import minecrafttransportsimulator.baseclasses.BoundingBox;
 import minecrafttransportsimulator.baseclasses.ComputedVariable;
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.entities.instances.APart;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.entities.instances.PartEngine;
+import minecrafttransportsimulator.entities.instances.PartGroundDevice;
+import minecrafttransportsimulator.entities.instances.PartPropeller;
+import minecrafttransportsimulator.jsondefs.JSONCollisionGroup.CollisionType;
 import minecrafttransportsimulator.jsondefs.JSONPart.EngineType;
+import minecrafttransportsimulator.jsondefs.JSONPart.JSONPartGroundDevice;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.packets.instances.PacketPartEngine;
 import minecrafttransportsimulator.packets.instances.PacketPartEngine.Signal;
@@ -69,6 +74,39 @@ public class WrapperDrivenVehicle implements IDrivenVehicle {
     @Override
     public VehicleKinematics getKinematics() {
         return VehicleKinematics.of(vehicle);
+    }
+
+    /**
+     * What it can drive on, from its parts, as MTS moves it.  It floats if a ground device can float or a box it
+     * collides with blocks with collides with liquids too (a hull): MTS rests either on the top of any liquid block.  It
+     * moves on water if it floats and has a propeller, which MTS pushes 50 times as hard in liquid, or a wheel or tread
+     * that floats, and on land if it has a wheel or tread.  A vehicle with neither is a land vehicle, as before.
+     */
+    @Override
+    public Medium getMedium() {
+        boolean floats = false;
+        for (BoundingBox box : vehicle.allCollisionBoxes) {
+            if (box.collidesWithLiquids && box.collisionTypes != null && box.collisionTypes.contains(CollisionType.BLOCK)) {
+                floats = true;
+                break;
+            }
+        }
+        boolean drivesOnLand = false;
+        boolean drivesOnWater = false;
+        boolean hasPropeller = false;
+        for (APart part : vehicle.allParts) {
+            if (part instanceof PartGroundDevice) {
+                JSONPartGroundDevice ground = ((PartGroundDevice) part).definition.ground;
+                floats |= ground.canFloat;
+                if (ground.isWheel || ground.isTread) {
+                    drivesOnLand = true;
+                    drivesOnWater |= ground.canFloat;
+                }
+            } else if (part instanceof PartPropeller && !((PartPropeller) part).definition.propeller.isRotor) {
+                hasPropeller = true;
+            }
+        }
+        return Medium.of(drivesOnLand, floats && (drivesOnWater || hasPropeller));
     }
 
     @Override

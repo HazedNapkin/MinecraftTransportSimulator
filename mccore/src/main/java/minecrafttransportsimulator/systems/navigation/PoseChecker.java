@@ -15,6 +15,9 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape.Columns;
  * lets the body pass over low bumps, pitch up onto steps, and wheels roll through dips, as it does when driving, and
  * wheels run on any ground {@link TerrainMap#isGround} allows, like a bridge of bottom slabs.  Being strict, parking
  * isn't on slabs, as nothing lower than {@link #PARKING_CLEARANCE} may be in the way.
+ * <p>
+ * What's ground, to park or drive on, goes by the terrain's {@link Medium}: solid tops, water surfaces, or both.  A
+ * vehicle that only floats climbs nothing, as out of the water it's aground.
  *
  * @author HazedNapkin
  */
@@ -53,6 +56,7 @@ public final class PoseChecker {
     public PoseChecker(TerrainMap terrain, VehicleShape shape) {
         this.terrain = terrain;
         this.shape = shape;
+        this.climbsSteps = terrain.getMedium().onLand;
     }
 
     /**
@@ -71,18 +75,23 @@ public final class PoseChecker {
 
     /**
      * Sets how many whole blocks the vehicle climbs (see {@link VehicleKinematics#getMaxUp()}).  One that climbs none
-     * can't have a wheel up on a step a block high while driving, nor pitch up onto one.  Set it before checking poses.
+     * can't have a wheel up on a step a block high while driving, nor pitch up onto one, and nor can one that only
+     * floats.  Set it before checking poses.
      */
     public void setMaxUp(int maxUp) {
-        if (climbsSteps != maxUp > 0) {
-            climbsSteps = maxUp > 0;
+        boolean climbs = maxUp > 0 && terrain.getMedium().onLand;
+        if (climbsSteps != climbs) {
+            climbsSteps = climbs;
             drivableColumns.clear();
         }
     }
 
-    /**Returns true if the vehicle can be placed with its origin over x,z, its wheels on the ground at height y, facing the yaw.**/
+    /**
+     * Returns true if the vehicle can be placed with its origin over x,z, its wheels on the ground at height y, facing
+     * the yaw.  Ground here is a solid top or a water surface, as the terrain's medium allows: see {@link TerrainMap#isParkingGround}.
+     */
     public boolean canPark(double x, int y, double z, double yaw) {
-        if (!terrain.isSolid((int) Math.floor(x), y - 1, (int) Math.floor(z))) {
+        if (!terrain.isParkingGround((int) Math.floor(x), y, (int) Math.floor(z))) {
             return false;
         }
         shape.getFootprint(x, z, yaw, 0, footprint);
@@ -93,7 +102,7 @@ public final class PoseChecker {
         }
         shape.getSupports(x, z, yaw, supports);
         for (int i = 0; i < supports.count; ++i) {
-            if (!terrain.isSolid(supports.x[i], y - 1, supports.z[i])) {
+            if (!terrain.isParkingGround(supports.x[i], y, supports.z[i])) {
                 return false;
             }
         }

@@ -37,6 +37,9 @@ public interface IDrivenVehicle {
     /**How it steers.  Worked out afresh each call, so keep it.**/
     VehicleKinematics getKinematics();
 
+    /**What it can drive on: land, water, or both.  Worked out afresh each call, so keep it.**/
+    Medium getMedium();
+
     /**A name for its kind, the same for every vehicle of the kind, for remembering how the kind drives: see {@link DriveMemory}.**/
     String getKind();
 

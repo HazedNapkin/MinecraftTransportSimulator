@@ -22,6 +22,7 @@ import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
 import minecrafttransportsimulator.systems.navigation.SpeedProfile;
 import minecrafttransportsimulator.systems.navigation.TerrainMap;
+import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
@@ -42,6 +43,12 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
  * the player until a player gets in.  Other aircraft are teleported straight onto the ground near the player.
  * <p>
  * Wherever a vehicle ends up by the player, it has the side its summonArrivalAngle says towards them.
+ * <p>
+ * A ground vehicle on land called from afar brings the one vehicle it tows, if it tows one that tows nothing itself:
+ * planned with room for both and turns the trailer follows cleanly (see {@link RoutePlanner}), and teleported with it,
+ * the two hitching themselves together again before it sets off.  If there's no room for both by the player, it comes
+ * alone.  Anything else it's towing is left where it was, unhitched and parked, and the player told.  A vehicle that's
+ * being towed doesn't come.
  * <p>
  * It works on the vehicle, world and player only through {@link ISummonVehicle}, {@link ISummonWorld} and
  * {@link ISummonPlayer}, so it can be tested with made-up ones.
@@ -221,6 +228,11 @@ final class VehicleSummonJob {
      */
     private static final double PLAYER_HEAD_CLEARANCE = 2;
     private static final int PLAYER_CLEAR_TICKS = 10;
+    /**
+     * Longest to wait for a vehicle and the trailer teleported with it to hitch together again, in ticks.  MTS tries
+     * once a second from a second after they're spawned and gives up after 5, so this is a second past that.
+     */
+    private static final int HITCH_TIMEOUT = 20 * 6;
 
     /**What drives have learnt of how each kind of vehicle brakes and coasts, for planning how hard the next drive of the kind brakes.**/
     private static final DriveMemory driveMemory = new DriveMemory();
@@ -232,6 +244,7 @@ final class VehicleSummonJob {
         PLAN_GROUND,
         REPLAN,
         TELEPORT_SPAWN,
+        HITCH,
         DRIVE,
         PLAN_FLIGHT,
         CLIMB,
@@ -277,14 +290,27 @@ final class VehicleSummonJob {
     private ISummonVehicle.Saved teleportData;
     private Phase afterTeleport;
     private LanguageEntry afterTeleportMessage;
+    /**What to tell the player once it's been teleported without what it was towing, or null if it wasn't.**/
+    private LanguageEntry leftTowedMessage;
+
+    //Towing.
+    /**What the vehicle tows, if it's bringing it, else null.**/
+    private Trailer trailer;
+    /**The vehicle with the trailer lined up behind it, or the vehicle alone if it's not bringing one: what has to fit where it stands still.**/
+    private VehicleShape placeShape;
+    /**Why what it tows would be left behind if it's teleported, or null if it'd be brought or there's nothing.**/
+    private LanguageEntry leaveTowedReason;
+    /**True while the vehicle and the trailer teleported with it are to be hitched together again.**/
+    private boolean hitching;
 
     //Ground planning.
     /**Where the player was, and the way they were looking, when planning started.  Spots are ranked from in front of them.**/
     private Point3D planCenter;
     private double frontAngle;
-    /**Finds where to put a vehicle by the player that doesn't drive in, and what for.**/
+    /**Finds where to put a vehicle by the player that doesn't drive in, and what for, and round where.**/
     private ArrivalSearch placementSearch;
     private SpotPurpose spotPurpose;
+    private Point3D spotCenter;
     private VehicleKinematics kinematics;
     private RoutePlanner planner;
     /**Where the vehicle is brought if it can't drive in: the best place by the player it fits, or null if it fits nowhere.**/
@@ -439,6 +465,13 @@ final class VehicleSummonJob {
         ++phaseTicks;
         if (phase != Phase.LOCATE && phase != Phase.TELEPORT_SPAWN && !isFlying()) {
             UUID riderID = vehicle.getRiderID();
+            if (riderID == null && trailer != null && vehicle.getTowedRiderID() != null) {
+                //Someone's got into the trailer it's bringing.  Stop, parked, rather than tow them off or teleport them.
+                park();
+                message(player, LanguageSystem.INTERACT_PHONE_INUSE);
+                releaseChunk();
+                return true;
+            }
             if (riderID != null) {
                 //Someone's got in, maybe while the route was planned.  Hand it over to them, rather than move it out from under them.
                 stopControls();
@@ -472,6 +505,8 @@ final class VehicleSummonJob {
                 return replan(player);
             case TELEPORT_SPAWN:
                 return finishTeleport(player);
+            case HITCH:
+                return hitch(player);
             case DRIVE:
                 return drive(player);
             case CLIMB:
@@ -605,6 +640,12 @@ final class VehicleSummonJob {
             releaseChunk();
             return true;
         }
+        if (vehicle.isTowed()) {
+            //It can't drive while it's hitched to something, and moving it would tear it off.
+            message(player, LanguageSystem.INTERACT_PHONE_TOWED);
+            releaseChunk();
+            return true;
+        }
         //It has to be able to get here under its own power: not broken, with a working engine, and fuel if that needs it.
         boolean isAircraft = vehicle.isAircraft();
         boolean flyIn = isAircraft && vehicle.canFlyIn();
@@ -629,6 +670,21 @@ final class VehicleSummonJob {
         frontAngle = getLookAngle(player);
         //Already loaded and within range: it makes its own way over, no teleporting.
         driveOnly = forcedChunk == null && !isFar(player);
+        if (!driveOnly && vehicle.getTowedCount() > 0) {
+            //From afar it brings what it tows, if that's one trailer it can drive in with, or else leaves it.
+            trailer = !isAircraft && medium == Medium.LAND ? vehicle.getTrailer() : null;
+            if (trailer == null) {
+                leaveTowedReason = LanguageSystem.INTERACT_PHONE_TRAILERSLEFT;
+            } else if (vehicle.getTowedRiderID() != null) {
+                message(player, LanguageSystem.INTERACT_PHONE_INUSE);
+                releaseChunk();
+                return true;
+            } else {
+                //It brakes and speeds up differently with a trailer on, so drives remember the two together.
+                kind = kind + "+" + vehicle.getTowedKind();
+            }
+        }
+        placeShape = trailer != null ? shape.withTrailer(trailer) : shape;
         if (flyIn) {
             landingChecker = new PoseChecker(new TerrainMap(world.getTerrain()), shape);
             if (isIndoors(player)) {
@@ -737,6 +793,7 @@ final class VehicleSummonJob {
         settings.allowReverse = mayStop && REVERSE_ENABLED && vehicle.canReverse();
         settings.allowPivot = mayStop && PIVOT_ENABLED && vehicle.canPivot();
         settings.pivotRate = PIVOT_RATE;
+        settings.trailer = trailer;
         setArrival(settings.arrival);
         return new RoutePlanner(new PoseChecker(terrain, shape), kinematics, settings, center, Math.toDegrees(lookAngle));
     }
@@ -761,8 +818,9 @@ final class VehicleSummonJob {
         setArrival(settings);
         settings.drivesIn = false;
         settings.maxExtraGap = PLACEMENT_MAX_EXTRA_GAP;
-        placementSearch = new ArrivalSearch(new PoseChecker(newTerrain(), shape), settings, center, Math.toDegrees(frontAngle));
+        placementSearch = new ArrivalSearch(new PoseChecker(newTerrain(), placeShape), settings, center, Math.toDegrees(frontAngle));
         spotPurpose = purpose;
+        spotCenter = center.copy();
         setPhase(Phase.FIND_SPOT);
     }
 
@@ -781,6 +839,12 @@ final class VehicleSummonJob {
         }
         RouteGoal spot = placementSearch.getGoals().isEmpty() ? null : placementSearch.getGoals().get(0);
         placementSearch = null;
+        if (spot == null && trailer != null && (spotPurpose == SpotPurpose.FALLBACK || spotPurpose == SpotPurpose.STUCK)) {
+            //No room for it and its trailer.  Look again for it alone, and leave the trailer where it is.
+            leaveTrailer(LanguageSystem.INTERACT_PHONE_TRAILERLEFT);
+            startSpotSearch(spotCenter, spotPurpose);
+            return false;
+        }
         switch (spotPurpose) {
             case FALLBACK: {
                 if (spot != null) {
@@ -831,6 +895,14 @@ final class VehicleSummonJob {
         message(player, LanguageSystem.INTERACT_PHONE_NOROOM);
         releaseChunk();
         return true;
+    }
+
+    /**Stops bringing the trailer: if the vehicle's teleported, it's left where it is, and the player's told why.**/
+    private void leaveTrailer(LanguageEntry reason) {
+        trailer = null;
+        placeShape = shape;
+        leaveTowedReason = reason;
+        kind = vehicle.getKind();
     }
 
     /**
@@ -976,12 +1048,13 @@ final class VehicleSummonJob {
         settings.minSpeed = MIN_SPEED;
         double startSpeed;
         if (route.placed) {
-            startSpeed = SPAWN_MOVING ? Double.MAX_VALUE : 0;
+            //Placed with a trailer, it stands until the two are hitched again.
+            startSpeed = SPAWN_MOVING && trailer == null ? Double.MAX_VALUE : 0;
         } else {
             startSpeed = getSpeed();
         }
         profile = SpeedProfile.plan(route, kinematics, settings, startSpeed);
-        spawnSpeed = route.placed && SPAWN_MOVING ? profile.speeds[0] : 0;
+        spawnSpeed = route.placed && SPAWN_MOVING && trailer == null ? profile.speeds[0] : 0;
     }
 
     /**
@@ -1055,7 +1128,18 @@ final class VehicleSummonJob {
      * new spot next tick: see {@link ISummonVehicle#remove}.  It's placed moving forwards at the speed, in m/s.
      */
     private void teleport(Point3D position, double yaw, double speed, Phase next, LanguageEntry doneMessage) {
-        teleportData = vehicle.remove(position, yaw, speed);
+        int towed = vehicle.getTowedCount();
+        hitching = trailer != null && towed == 1;
+        if (hitching) {
+            //The trailer goes lined up behind it, on the same ground, which where it's put has room for.
+            double[] behind = trailer.getLinedUp(position.x, position.z, yaw);
+            double ground = position.y - shape.groundOffset();
+            teleportData = vehicle.removeWithTrailer(position, yaw, new Point3D(behind[0], ground + trailer.shape.groundOffset(), behind[1]), behind[2]);
+            leftTowedMessage = null;
+        } else {
+            teleportData = vehicle.remove(position, yaw, speed);
+            leftTowedMessage = towed > 0 ? (leaveTowedReason != null ? leaveTowedReason : LanguageSystem.INTERACT_PHONE_TRAILERSLEFT) : null;
+        }
         afterTeleport = next;
         afterTeleportMessage = doneMessage;
         vehicle = null;
@@ -1074,9 +1158,24 @@ final class VehicleSummonJob {
             stopVehicle();
             return true;
         }
+        if (player != null && leftTowedMessage != null) {
+            message(player, leftTowedMessage);
+        }
+        leftTowedMessage = null;
         if (player != null && afterTeleportMessage != null) {
             message(player, afterTeleportMessage);
         }
+        if (hitching) {
+            //Hold it where it's put while it and the trailer put behind it hitch together again.
+            park();
+            setPhase(Phase.HITCH);
+            return false;
+        }
+        return carryOnAfterTeleport();
+    }
+
+    /**Goes on to whatever was to come after the teleport: driving in, flying, or parking there if nothing.**/
+    private boolean carryOnAfterTeleport() {
         if (afterTeleport == null) {
             park();
             return true;
@@ -1086,6 +1185,23 @@ final class VehicleSummonJob {
             beginDriving();
         }
         return false;
+    }
+
+    /**
+     * Waits, parked, for the vehicle and the trailer teleported with it to hitch together again, which MTS does by
+     * itself, then carries on.  If they haven't in {@link #HITCH_TIMEOUT}, it carries on alone, and the trailer stays
+     * where it was put, parked.
+     */
+    private boolean hitch(ISummonPlayer player) {
+        if (vehicle.getTowedCount() == 0) {
+            if (phaseTicks <= HITCH_TIMEOUT) {
+                return false;
+            }
+            leaveTrailer(null);
+            message(player, LanguageSystem.INTERACT_PHONE_TRAILERUNHITCHED);
+        }
+        hitching = false;
+        return carryOnAfterTeleport();
     }
 
     //-----DRIVING-----

@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.systems.navigation.IDrivenVehicle;
+import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -15,7 +16,7 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
  * @author HazedNapkin
  */
 interface ISummonVehicle extends IDrivenVehicle {
-    /**True once it's been in the world long enough for its collision boxes to be in place.**/
+    /**True once it's been in the world long enough for its collision boxes to be in place, and to hitch again to whatever it was saved towing or towed by.**/
     boolean isSettled();
 
     /**True if a player is riding anywhere in it.**/
@@ -71,9 +72,37 @@ interface ISummonVehicle extends IDrivenVehicle {
     /**
      * Saves it as it would be at the position, facing the yaw and moving forwards at the speed in m/s, then removes it
      * from the world, leaving it in neither the world nor anything else until what's returned is spawned.  Anything
-     * it's towing or towed by is let go of first.
+     * it's towing is unhitched first and left where it is, with its parking brake on, and anything towing it lets go.
      */
     Saved remove(Point3D position, double yaw, double speed);
+
+    /**
+     * Like {@link #remove}, but brings what it tows: it's saved standing at the position facing the yaw, and what it
+     * tows at trailerPosition facing trailerYaw with its parking brake on, both still hitched, and both are removed on
+     * this tick.  Spawning puts both back, and they hitch themselves together again a second or so later (see
+     * {@link #getTowedCount()}).  If it isn't towing exactly one vehicle now, it's {@link #remove}d standing, alone.
+     */
+    Saved removeWithTrailer(Point3D position, double yaw, Point3D trailerPosition, double trailerYaw);
+
+    //Towing.
+
+    /**True if something is towing it.**/
+    boolean isTowed();
+
+    /**How many vehicles it's towing: the ones hitched to it, and down the chain whatever they tow.  0 until they're hitched.**/
+    int getTowedCount();
+
+    /**
+     * What it tows, as planning sees it, if it tows exactly one vehicle that tows nothing itself, or else null.  Worked
+     * out afresh each call, so keep it.
+     */
+    Trailer getTrailer();
+
+    /**A name for the kind of whatever it tows, as {@link #getKind()} has it, or null if it tows nothing.**/
+    String getTowedKind();
+
+    /**Whoever is riding anywhere in whatever it tows, or null if no one is.**/
+    UUID getTowedRiderID();
 
     //Flying.  See FlightAutopilot.
 

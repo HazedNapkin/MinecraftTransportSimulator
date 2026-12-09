@@ -5,6 +5,9 @@ import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.ComputedVariable;
 import minecrafttransportsimulator.baseclasses.Point3D;
+import minecrafttransportsimulator.baseclasses.RotationMatrix;
+import minecrafttransportsimulator.baseclasses.TowingConnection;
+import minecrafttransportsimulator.entities.instances.APart;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.entities.instances.PartEngine;
 import minecrafttransportsimulator.items.instances.ItemVehicle;
@@ -14,6 +17,7 @@ import minecrafttransportsimulator.mcinterface.IWrapperNBT;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
+import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 import minecrafttransportsimulator.systems.navigation.WrapperDrivenVehicle;
@@ -24,14 +28,20 @@ import minecrafttransportsimulator.systems.navigation.WrapperDrivenVehicle;
  * @author HazedNapkin
  */
 final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummonVehicle {
+    /**Most links of a towing chain followed, in case a bad save has one towing itself round in a loop.**/
+    private static final int MAX_CHAIN = 16;
 
     WrapperSummonVehicle(EntityVehicleF_Physics vehicle) {
         super(vehicle);
     }
 
+    /**
+     * Also waits until it's hitched again to what it was towing or towed by when it was saved, which MTS gives up on
+     * five seconds after it's loaded, so a call sees what it really tows.
+     */
     @Override
     public boolean isSettled() {
-        return vehicle.ticksExisted >= 2;
+        return vehicle.ticksExisted >= 2 && !vehicle.isLinkingSavedConnections();
     }
 
     @Override
@@ -144,10 +154,60 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
      * Clients only see vehicle movement through MTS's movement deltas, so just changing the position on the server
      * would leave them with the vehicle in the old place.  So it's saved and spawned again from the save instead.  It
      * keeps its phone ID, so the phone still knows it, and anything else it saves, like its engines running.
+     * <p>
+     * What it's towing is unhitched as a player would, so it's left parked and free, not hitched to a vehicle that's
+     * gone, which would stop it ever ticking again.
      */
     @Override
     public Saved remove(Point3D position, double yaw, double speed) {
+        for (int i = vehicle.towingConnections.size() - 1; i >= 0; --i) {
+            vehicle.disconnectTrailer(i);
+        }
+        if (vehicle.towedByConnection != null) {
+            EntityVehicleF_Physics towing = vehicle.towedByConnection.towingVehicle;
+            int index = towing.towingConnections.indexOf(vehicle.towedByConnection);
+            if (index >= 0) {
+                towing.disconnectTrailer(index);
+            }
+        }
         vehicle.disconnectAllConnections();
+        IWrapperNBT data = save(vehicle, position, yaw, speed);
+        AWrapperWorld world = vehicle.world;
+        ItemVehicle item = (ItemVehicle) vehicle.cachedItem;
+        vehicle.remove();
+        return () -> new WrapperSummonVehicle(spawn(world, item, data));
+    }
+
+    /**
+     * Both are saved still hitched, as MTS saves them, and both are removed before either is spawned again, so each
+     * keeps its uniqueUUID, and its parts theirs, which the saved hitch finds the other by.  Spawned, each hitches
+     * itself to the other from its save once both have ticked a while, as when a chunk with both in loads, on the
+     * server and on each client.  Hitching them here instead would need the clients to have both before being told.
+     */
+    @Override
+    public Saved removeWithTrailer(Point3D position, double yaw, Point3D trailerPosition, double trailerYaw) {
+        if (vehicle.towingConnections.size() != 1 || vehicle.towedByConnection != null) {
+            return remove(position, yaw, 0);
+        }
+        EntityVehicleF_Physics trailer = vehicle.towingConnections.get(0).towedVehicle;
+        //Held where it's put until it's hitched, which lets go of it again.
+        trailer.parkingBrakeVar.setTo(1, false);
+        IWrapperNBT data = save(vehicle, position, yaw, 0);
+        IWrapperNBT trailerData = save(trailer, trailerPosition, trailerYaw, 0);
+        AWrapperWorld world = vehicle.world;
+        ItemVehicle item = (ItemVehicle) vehicle.cachedItem;
+        ItemVehicle trailerItem = (ItemVehicle) trailer.cachedItem;
+        vehicle.remove();
+        trailer.remove();
+        return () -> {
+            EntityVehicleF_Physics spawned = spawn(world, item, data);
+            spawn(world, trailerItem, trailerData);
+            return new WrapperSummonVehicle(spawned);
+        };
+    }
+
+    /**Saves the vehicle as it would be at the position, facing the yaw and moving forwards at the speed in m/s.**/
+    private static IWrapperNBT save(EntityVehicleF_Physics vehicle, Point3D position, double yaw, double speed) {
         IWrapperNBT data = vehicle.save(InterfaceManager.coreInterface.getNewNBTWrapper());
         data.setPoint3d("position", position);
         data.setPoint3d("angles", new Point3D(0, yaw, 0));
@@ -157,16 +217,94 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
         data.setPoint3d("serverDeltaM", new Point3D());
         data.setPoint3d("serverDeltaR", new Point3D());
         data.setDouble("serverDeltaP", 0);
-        AWrapperWorld world = vehicle.world;
-        ItemVehicle item = (ItemVehicle) vehicle.cachedItem;
-        vehicle.remove();
-        return () -> {
-            EntityVehicleF_Physics spawned = new EntityVehicleF_Physics(world, null, item, data);
-            spawned.addPartsPostAddition(null, data);
-            world.spawnEntity(spawned);
-            VehiclePhone.LOCATIONS.update(spawned, VehiclePhone.getPhoneID(spawned));
-            return new WrapperSummonVehicle(spawned);
-        };
+        return data;
+    }
+
+    /**Spawns a vehicle from its save, and notes where it is for phones.**/
+    private static EntityVehicleF_Physics spawn(AWrapperWorld world, ItemVehicle item, IWrapperNBT data) {
+        EntityVehicleF_Physics spawned = new EntityVehicleF_Physics(world, null, item, data);
+        spawned.addPartsPostAddition(null, data);
+        world.spawnEntity(spawned);
+        VehiclePhone.LOCATIONS.update(spawned, VehiclePhone.getPhoneID(spawned));
+        return spawned;
+    }
+
+    @Override
+    public boolean isTowed() {
+        return vehicle.towedByConnection != null;
+    }
+
+    @Override
+    public int getTowedCount() {
+        return countTowed(vehicle, 0);
+    }
+
+    private static int countTowed(EntityVehicleF_Physics vehicle, int depth) {
+        int count = 0;
+        if (depth < MAX_CHAIN) {
+            for (TowingConnection connection : vehicle.towingConnections) {
+                count += 1 + countTowed(connection.towedVehicle, depth + 1);
+            }
+        }
+        return count;
+    }
+
+    /**
+     * The hitch and hookup are where MTS puts them each tick, taken into each vehicle's own space, so a hitch on a
+     * part, or a vehicle tilted on a slope, comes out right.  A mounted or restricted hitch holds the trailer turned
+     * with the vehicle, at the yaw it's at now.
+     */
+    @Override
+    public Trailer getTrailer() {
+        if (vehicle.towingConnections.size() != 1) {
+            return null;
+        }
+        TowingConnection connection = vehicle.towingConnections.get(0);
+        EntityVehicleF_Physics towed = connection.towedVehicle;
+        if (!towed.towingConnections.isEmpty() || connection.hitchConnection == null || connection.hookupConnection == null) {
+            return null;
+        }
+        Point3D hitch = getConnectionPoint(connection.hitchConnection.pos, connection.towingEntity.scale, connection.towingEntity.orientation, connection.towingEntity.position, vehicle);
+        Point3D hookup = getConnectionPoint(connection.hookupConnection.pos, connection.towedEntity.scale, connection.towedEntity.orientation, connection.towedEntity.position, towed);
+        boolean rigid = connection.hitchConnection.mounted || connection.hitchConnection.restricted;
+        double rigidYaw = RotationMatrix.clampAngle(towed.orientation.angles.y - vehicle.orientation.angles.y);
+        return new Trailer(VehicleShape.of(towed), hitch.x, hitch.z, hookup.x, hookup.z, rigid, rigidYaw);
+    }
+
+    /**Where a hitch or hookup at pos on an entity is, in the vehicle's own space.**/
+    private static Point3D getConnectionPoint(Point3D pos, Point3D scale, RotationMatrix orientation, Point3D position, EntityVehicleF_Physics vehicle) {
+        return pos.copy().multiply(scale).rotate(orientation).add(position).subtract(vehicle.position).reOrigin(vehicle.orientation);
+    }
+
+    @Override
+    public String getTowedKind() {
+        if (vehicle.towingConnections.isEmpty()) {
+            return null;
+        }
+        EntityVehicleF_Physics towed = vehicle.towingConnections.get(0).towedVehicle;
+        return towed.definition.packID + ":" + towed.definition.systemName;
+    }
+
+    @Override
+    public UUID getTowedRiderID() {
+        return getTowedRiderID(vehicle, 0);
+    }
+
+    private static UUID getTowedRiderID(EntityVehicleF_Physics vehicle, int depth) {
+        if (depth < MAX_CHAIN) {
+            for (TowingConnection connection : vehicle.towingConnections) {
+                for (APart part : connection.towedVehicle.allParts) {
+                    if (part.rider != null) {
+                        return part.rider.getID();
+                    }
+                }
+                UUID rider = getTowedRiderID(connection.towedVehicle, depth + 1);
+                if (rider != null) {
+                    return rider;
+                }
+            }
+        }
+        return null;
     }
 
     @Override

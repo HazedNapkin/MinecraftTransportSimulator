@@ -47,6 +47,11 @@ final class FakeSummonWorld implements ISummonWorld {
     final List<double[]> things = new ArrayList<>();
     /**How many times the job has asked what's in its way.**/
     int obstacleQueries;
+    /**Every trailer in the world, and how many times one was teleported with the vehicle towing it.**/
+    final List<FakeSummonVehicle.FakeTrailer> trailers = new ArrayList<>();
+    int trailerTeleports;
+    /**Set to have trailers teleported with a vehicle never hitch to it again.**/
+    boolean hitchFails;
     /**What's spawned this tick, which only moves from next tick, as an entity spawned during the world tick does.**/
     private final List<FakeSummonVehicle> justSpawned = new ArrayList<>();
 
@@ -99,6 +104,27 @@ final class FakeSummonWorld implements ISummonWorld {
             }
         }
         return count;
+    }
+
+    /**How many trailers are in the world.**/
+    int countTrailers() {
+        int count = 0;
+        for (FakeSummonVehicle.FakeTrailer trailer : trailers) {
+            if (trailer.valid) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    /**The trailer in the world, if there's one, or null.**/
+    FakeSummonVehicle.FakeTrailer getTrailer() {
+        for (FakeSummonVehicle.FakeTrailer trailer : trailers) {
+            if (trailer.valid) {
+                return trailer;
+            }
+        }
+        return null;
     }
 
     /**The vehicle with the phone ID in the world, or null if there isn't one.**/

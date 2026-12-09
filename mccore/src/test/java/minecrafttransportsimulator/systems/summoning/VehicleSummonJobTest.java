@@ -1442,4 +1442,217 @@ public class VehicleSummonJobTest {
         assertLastMessage(call, LanguageSystem.INTERACT_PHONE_OTHERDIMENSION);
         assertNull("still looked for here", world.getLastPosition(vehicle.phoneID));
     }
+
+    //-----TOWING-----
+
+    /**The car towing a trailer, the distance away from the player on flat open ground.**/
+    private static Call towing(double distance) {
+        return towing(new FakeSummonWorld(FakeTerrain.flat(150)), distance);
+    }
+
+    private static Call towing(FakeSummonWorld world, double distance) {
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        SummonScenarios.Vehicle type = SummonScenarios.vehicle("cartrailer");
+        FakeSummonVehicle vehicle = world.addVehicle(type, distance + 0.5, 0.5, 0);
+        vehicle.hitch(type.trailer);
+        return new Call(world, player, vehicle);
+    }
+
+    private static boolean wasTold(Call call, LanguageEntry expected) {
+        for (LanguageEntry message : call.player.messages) {
+            if (message.key.equals(expected.key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**Checks the trailer is hitched to the vehicle again.**/
+    private static void checkHitched(Call call) {
+        FakeSummonVehicle vehicle = call.vehicle();
+        assertEquals("trailers", 1, call.world.countTrailers());
+        assertTrue("hitched", vehicle.hitched);
+        assertEquals("towed", 1, vehicle.getTowedCount());
+    }
+
+    /**Checks the trailer is hitched to the vehicle again, lined up behind it, as it is after driving straight in.**/
+    private static void checkHitchedBehind(Call call) {
+        checkHitched(call);
+        FakeSummonVehicle vehicle = call.vehicle();
+        FakeSummonVehicle.FakeTrailer trailer = call.world.getTrailer();
+        double[] behind = trailer.geometry.getLinedUp(vehicle.getPosition().x, vehicle.getPosition().z, vehicle.getYaw());
+        assertTrue("trailer behind the vehicle", Math.hypot(trailer.x - behind[0], trailer.z - behind[1]) < 1);
+    }
+
+    /**Checks the trailer was left where it was, unhitched and parked.**/
+    private static void checkTrailerLeft(Call call, double x, double z) {
+        assertEquals("trailers", 1, call.world.countTrailers());
+        FakeSummonVehicle.FakeTrailer trailer = call.world.getTrailer();
+        assertEquals("trailer moved", 0, Math.hypot(trailer.x - x, trailer.z - z), 1E-9);
+        assertTrue("trailer's parking brake", trailer.parkingBrake);
+        assertEquals("towed", 0, call.vehicle().getTowedCount());
+    }
+
+    @Test
+    public void farVehicleBringsItsTrailer() {
+        Call call = towing(FAR);
+        call.finish();
+        assertEquals("teleported together", 1, call.world.trailerTeleports);
+        assertTrue("waited to hitch", call.phasesSeen.contains(Phase.HITCH));
+        assertTrue("drove", call.phasesSeen.contains(Phase.DRIVE));
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+        checkHitchedBehind(call);
+        FakeSummonVehicle.FakeTrailer trailer = call.world.getTrailer();
+        assertTrue("trailer clear of the player", Math.hypot(trailer.x - call.player.position.x, trailer.z - call.player.position.z) > 2);
+    }
+
+    @Test
+    public void nearbyVehicleDrivesOverWithItsTrailer() {
+        Call call = towing(NEAR);
+        call.finish();
+        assertEquals("teleports", 0, call.world.teleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        call.checkSafe();
+        //Planned as before, without the trailer, it may not have it lined up behind yet.
+        checkHitched(call);
+    }
+
+    @Test
+    public void trailerThatCantComeTooIsTeleportedWithIt() {
+        //A yard walled all round, as for the car alone, but roomier, for the car and its trailer to pull up in.
+        FakeTerrain terrain = FakeTerrain.flat(150);
+        int size = 18;
+        terrain.fill(-size, 0, -size, size, 3, -size).fill(-size, 0, size, size, 3, size).fill(-size, 0, -size, -size, 3, size).fill(size, 0, -size, size, 3, size);
+        Call call = towing(new FakeSummonWorld(terrain), FAR);
+        call.finish();
+        assertFalse("drove", call.phasesSeen.contains(Phase.DRIVE));
+        assertEquals("teleported together", 1, call.world.trailerTeleports);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_NOWAYTELEPORT);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+        checkHitchedBehind(call);
+        FakeSummonVehicle.FakeTrailer trailer = call.world.getTrailer();
+        assertTrue("trailer in the yard", Math.abs(trailer.x) < size && Math.abs(trailer.z) < size);
+    }
+
+    @Test
+    public void noRoomForTheTrailerLeavesItWhereItWas() {
+        //A room round the player with room for the car but not the car and its trailer, in solid ground for a long way.
+        FakeTerrain terrain = FakeTerrain.flat(150);
+        int room = 3;
+        int solid = 60;
+        terrain.fill(-solid, 0, -solid, solid, 3, -room - 1).fill(-solid, 0, room + 1, solid, 3, solid).fill(-solid, 0, -room, -room - 1, 3, room).fill(room + 1, 0, -room, solid, 3, room);
+        Call call = towing(new FakeSummonWorld(terrain), FAR);
+        FakeSummonVehicle.FakeTrailer trailer = call.world.getTrailer();
+        double x = trailer.x;
+        double z = trailer.z;
+        call.finish();
+        assertTrue("told the trailer was left", wasTold(call, LanguageSystem.INTERACT_PHONE_TRAILERLEFT));
+        assertEquals("teleported together", 0, call.world.trailerTeleports);
+        assertEquals("teleports", 1, call.world.teleports);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+        checkTrailerLeft(call, x, z);
+    }
+
+    @Test
+    public void trailerThatDoesntHitchAgainIsLeftWhereItWasPut() {
+        Call call = towing(FAR);
+        call.world.hitchFails = true;
+        call.finish();
+        assertTrue("told it couldn't hitch", wasTold(call, LanguageSystem.INTERACT_PHONE_TRAILERUNHITCHED));
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        call.checkSafe();
+        FakeSummonVehicle.FakeTrailer trailer = call.world.getTrailer();
+        assertTrue("trailer's parking brake", trailer.parkingBrake);
+        assertTrue("trailer left out of sight, " + trailer.x + ", " + trailer.z, Math.hypot(trailer.x, trailer.z) > 15);
+    }
+
+    @Test
+    public void vehicleTowingAChainLeavesItWhereItWas() {
+        Call call = towing(FAR);
+        call.vehicle().moreTowed = 1;
+        FakeSummonVehicle.FakeTrailer trailer = call.world.getTrailer();
+        double x = trailer.x;
+        double z = trailer.z;
+        call.finish();
+        assertTrue("told what it towed was left", wasTold(call, LanguageSystem.INTERACT_PHONE_TRAILERSLEFT));
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertEquals("teleported together", 0, call.world.trailerTeleports);
+        call.checkSafe();
+        checkTrailerLeft(call, x, z);
+    }
+
+    @Test
+    public void vehicleBeingTowedIsRefused() {
+        Call call = openGround(FAR);
+        call.vehicle().towed = true;
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_TOWED);
+        assertEquals("teleports", 0, call.world.teleports);
+        assertTrue("parked", call.vehicle().isParked());
+    }
+
+    @Test
+    public void someoneInTheTrailerIsntTowedOff() {
+        Call call = towing(FAR);
+        call.world.getTrailer().riderID = UUID.randomUUID();
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_INUSE);
+        assertEquals("teleports", 0, call.world.teleports);
+    }
+
+    @Test
+    public void someoneGettingIntoTheTrailerStopsIt() {
+        Call call = towing(FAR);
+        call.runTo(Phase.DRIVE);
+        for (int i = 0; i < 20; ++i) {
+            call.tick();
+        }
+        call.world.getTrailer().riderID = UUID.randomUUID();
+        call.tick();
+        assertTrue("finished", call.done);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_INUSE);
+        call.checkSafe();
+        checkHitched(call);
+    }
+
+    /**Ways a call can be cut off: cancelled, the player gone, or failed.**/
+    private static final String[] CUT_OFFS = { "cancel", "logout", "fail" };
+
+    @Test
+    public void cutOffWhileBringingATrailerLeavesBothParked() {
+        for (Phase phase : new Phase[] { Phase.TELEPORT_SPAWN, Phase.HITCH, Phase.DRIVE }) {
+            for (String cutOff : CUT_OFFS) {
+                Call call = towing(FAR);
+                call.runTo(phase);
+                if (cutOff.equals("cancel")) {
+                    call.job.cancel();
+                } else if (cutOff.equals("logout")) {
+                    call.world.players.clear();
+                } else {
+                    call.job.fail();
+                }
+                call.tick();
+                assertTrue(phase + " " + cutOff + ": finished", call.done);
+                assertEquals(phase + " " + cutOff + ": vehicles", 1, call.world.count(call.vehicleID));
+                assertEquals(phase + " " + cutOff + ": trailers", 1, call.world.countTrailers());
+                call.checkSafe();
+                //Parked where it was put, the two hitch themselves together as they would anyway.
+                checkHitched(call);
+            }
+        }
+    }
+
+    @Test
+    public void unloadedWhileHitchingLosesContact() {
+        Call call = towing(FAR);
+        call.runTo(Phase.HITCH);
+        call.vehicle().valid = false;
+        call.tick();
+        assertTrue("finished", call.done);
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_LOSTCONTACT);
+    }
 }

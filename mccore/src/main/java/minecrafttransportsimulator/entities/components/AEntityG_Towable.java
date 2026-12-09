@@ -587,6 +587,14 @@ public abstract class AEntityG_Towable<JSONDefinition extends AJSONPartProvider>
         towedByConnection = null;
     }
 
+    /**
+     * Returns true while this entity is still looking for the entities its saved connections were to, as it does for
+     * a while after it's loaded.  Until then, it may not be towing or towed by what it was saved with.
+     */
+    public boolean isLinkingSavedConnections() {
+        return savedTowedByConnection != null || !savedTowingConnections.isEmpty();
+    }
+
     @Override
     public IWrapperNBT save(IWrapperNBT data) {
         super.save(data);

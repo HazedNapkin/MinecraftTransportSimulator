@@ -10,6 +10,7 @@ import minecrafttransportsimulator.systems.navigation.DriveControls;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 import minecrafttransportsimulator.systems.navigation.Medium;
+import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
@@ -23,6 +24,10 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
  * Flown, it moves as {@link FlightAutopilot#apply} moves a real one: towards the target at up to the speed set,
  * easing in as it nears it, and turning towards the heading set or the way it's going.  Flying, it's stopped by blocks
  * as MTS's collisions would stop it, across and up or down separately, and settles onto the ground it comes down on.
+ * <p>
+ * It can tow a {@link FakeTrailer}, which follows it as MTS tows one ({@link Trailer.Follower}).  Teleported with its
+ * trailer, the two are spawned apart and hitch together again {@link #HITCH_TICKS} later, as a real pair does from
+ * their saves, unless the world says hitching fails.
  *
  * @author HazedNapkin
  */
@@ -35,6 +40,8 @@ final class FakeSummonVehicle implements ISummonVehicle {
     private static final double FLY_TURN_RATE = 0.1;
     /**How far above the ground its bottom may be for its wheels to count as down, in blocks.**/
     private static final double WHEELS_DOWN_GAP = 0.15;
+    /**How long after being spawned together a vehicle and its trailer hitch again, in ticks, as MTS's first try from their saves.**/
+    static final int HITCH_TICKS = 20;
 
     final FakeSummonWorld world;
     final UUID phoneID;
@@ -83,6 +90,37 @@ final class FakeSummonVehicle implements ISummonVehicle {
     /**How many control changes it would have sent to clients.**/
     int controlsSent;
 
+    //Towing.
+    /**What it tows, hitched or waiting to be, or null.**/
+    FakeTrailer trailer;
+    /**True once the trailer's hitched, how many ticks until it is if it's waiting to be, or -1 if it never will be.**/
+    boolean hitched;
+    int hitchIn = -1;
+    private Trailer.Follower follower;
+    /**How many more vehicles the trailer tows down the chain.**/
+    int moreTowed;
+    /**True if something's towing it.**/
+    boolean towed;
+
+    /**A made-up trailer: where it is, and what a real one keeps.**/
+    static final class FakeTrailer {
+        final Trailer geometry;
+        String kind = "trailer";
+        double x;
+        double z;
+        double yaw;
+        boolean valid = true;
+        boolean parkingBrake;
+        UUID riderID;
+
+        FakeTrailer(Trailer geometry, double x, double z, double yaw) {
+            this.geometry = geometry;
+            this.x = x;
+            this.z = z;
+            this.yaw = yaw;
+        }
+    }
+
     FakeSummonVehicle(FakeSummonWorld world, UUID phoneID, SummonScenarios.Vehicle type, double x, double y, double z, double yaw, double speed) {
         this.world = world;
         this.phoneID = phoneID;
@@ -107,6 +145,36 @@ final class FakeSummonVehicle implements ISummonVehicle {
             sim.step(rudder, throttle, brake);
         }
         syncPose();
+        stepTrailer();
+    }
+
+    /**Hitches the trailer once it's time to, and moves it after this once it's hitched.**/
+    private void stepTrailer() {
+        if (trailer == null) {
+            return;
+        }
+        if (!hitched && hitchIn > 0 && --hitchIn == 0) {
+            //Hitching lets go of its parking brake, as MTS's does.
+            hitched = true;
+            trailer.parkingBrake = false;
+            follower = trailer.geometry.follow(sim.x, sim.z, sim.yaw, trailer.x, trailer.z, trailer.yaw);
+        }
+        if (hitched) {
+            follower.step(sim.x, sim.z, sim.yaw);
+            trailer.x = follower.x;
+            trailer.z = follower.z;
+            trailer.yaw = follower.yaw;
+        }
+    }
+
+    /**Hitches a trailer lined up behind it, as a player would have.**/
+    FakeTrailer hitch(Trailer geometry) {
+        double[] behind = geometry.getLinedUp(sim.x, sim.z, sim.yaw);
+        trailer = new FakeTrailer(geometry, behind[0], behind[1], behind[2]);
+        hitched = true;
+        follower = geometry.follow(sim.x, sim.z, sim.yaw);
+        world.trailers.add(trailer);
+        return trailer;
     }
 
     /**Moves it a tick towards its flight target, as {@link FlightAutopilot#apply} does, stopped by blocks.**/
@@ -294,12 +362,12 @@ final class FakeSummonVehicle implements ISummonVehicle {
 
     @Override
     public boolean canReverse() {
-        return hasEngine && !type.dynamics.skidSteer;
+        return hasEngine && !type.dynamics.skidSteer && !hitched;
     }
 
     @Override
     public boolean canPivot() {
-        return hasEngine && type.dynamics.skidSteer;
+        return hasEngine && type.dynamics.skidSteer && !hitched;
     }
 
     @Override
@@ -398,6 +466,10 @@ final class FakeSummonVehicle implements ISummonVehicle {
 
     @Override
     public Saved remove(Point3D position, double yaw, double speed) {
+        if (trailer != null && hitched) {
+            //Unhitched and left where it is, parked.
+            trailer.parkingBrake = true;
+        }
         valid = false;
         world.removed(this);
         return () -> {
@@ -406,6 +478,57 @@ final class FakeSummonVehicle implements ISummonVehicle {
             world.spawned(spawned);
             return spawned;
         };
+    }
+
+    @Override
+    public Saved removeWithTrailer(Point3D position, double yaw, Point3D trailerPosition, double trailerYaw) {
+        if (trailer == null || !hitched) {
+            return remove(position, yaw, 0);
+        }
+        FakeTrailer old = trailer;
+        old.valid = false;
+        valid = false;
+        world.removed(this);
+        ++world.trailerTeleports;
+        return () -> {
+            FakeSummonVehicle spawned = new FakeSummonVehicle(world, phoneID, type, position.x, position.y, position.z, yaw, 0);
+            spawned.copyStateFrom(this);
+            FakeTrailer moved = new FakeTrailer(old.geometry, trailerPosition.x, trailerPosition.z, trailerYaw);
+            moved.kind = old.kind;
+            moved.riderID = old.riderID;
+            moved.parkingBrake = true;
+            spawned.trailer = moved;
+            spawned.moreTowed = moreTowed;
+            spawned.hitchIn = world.hitchFails ? -1 : HITCH_TICKS;
+            world.trailers.add(moved);
+            world.spawned(spawned);
+            return spawned;
+        };
+    }
+
+    @Override
+    public boolean isTowed() {
+        return towed;
+    }
+
+    @Override
+    public int getTowedCount() {
+        return trailer != null && hitched ? 1 + moreTowed : 0;
+    }
+
+    @Override
+    public Trailer getTrailer() {
+        return trailer != null && hitched && moreTowed == 0 ? trailer.geometry : null;
+    }
+
+    @Override
+    public String getTowedKind() {
+        return trailer != null && hitched ? trailer.kind : null;
+    }
+
+    @Override
+    public UUID getTowedRiderID() {
+        return trailer != null && hitched ? trailer.riderID : null;
     }
 
     /**Takes on everything a real vehicle saves, as it's spawned again from a save of the other.**/

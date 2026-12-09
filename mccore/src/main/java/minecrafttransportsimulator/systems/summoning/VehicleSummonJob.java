@@ -13,6 +13,7 @@ import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
 import minecrafttransportsimulator.systems.navigation.DriveMemory;
 import minecrafttransportsimulator.systems.navigation.GiveWay;
+import minecrafttransportsimulator.systems.navigation.GroundAutopilot;
 import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.PathTracker;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
@@ -65,6 +66,14 @@ final class VehicleSummonJob {
     private static final double PLACEMENT_MAX_EXTRA_GAP = 16;
     /**Speed to drive in at, in km/h, if the vehicle doesn't set its own summonSpeed.**/
     static final double DEFAULT_SUMMON_SPEED = 30;
+    /**Default approach speed for skid / scripted arrival modes, in km/h, if summonSkidSpeed is unset.**/
+    static final double DEFAULT_SKID_SPEED = 60;
+    /**Maximum lateral acceleration planned in turns for skid / scripted arrival modes, in m/s^2.**/
+    private static final double SKID_SIDE_ACCELERATION = 8.0;
+    /**Minimum speed to enter a scripted terminal skid, in m/s.**/
+    private static final double MIN_SKID_ENTRY_SPEED = 3.0;
+    /**Safety timeout for the terminal skid phase, in ticks.**/
+    private static final int MAX_SKID_TIMEOUT = 70;
     /**
      * Speed routes plan their turns for, in m/s.  Vehicles steer less the faster they go, so the
      * drive slows to this before turns to make them as tight as planned.
@@ -194,6 +203,8 @@ final class VehicleSummonJob {
         TELEPORT_SPAWN,
         HITCH,
         DRIVE,
+        SKID,
+        SCRIPTED_DRIVE,
         PLAN_FLIGHT,
         CLIMB,
         FLY_TO_PLAYER,
@@ -218,6 +229,9 @@ final class VehicleSummonJob {
     final ISummonWorld world;
     final UUID playerID;
     final String name;
+    /**The arrival mode requested by the caller's phone, and the validated mode actually used for this call.**/
+    private final ArrivalMode requestedMode;
+    ArrivalMode arrivalMode = ArrivalMode.NORMAL;
     /**The server tick this call started on, so the manager can refund its cooldown if it's refused straight away.**/
     long callTick;
     Phase phase = Phase.LOCATE;
@@ -324,10 +338,15 @@ final class VehicleSummonJob {
     private final FlightSummonController flight = new FlightSummonController(this);
 
     VehicleSummonJob(ISummonWorld world, UUID playerID, UUID vehicleID, String name) {
+        this(world, playerID, vehicleID, name, ArrivalMode.NORMAL);
+    }
+
+    VehicleSummonJob(ISummonWorld world, UUID playerID, UUID vehicleID, String name, ArrivalMode requestedMode) {
         this.world = world;
         this.playerID = playerID;
         this.vehicleID = vehicleID;
         this.name = name;
+        this.requestedMode = requestedMode != null ? requestedMode : ArrivalMode.NORMAL;
     }
 
     /**Stops the call.  Whatever is underway is left safe: stopped on the ground, or hovering.**/
@@ -439,6 +458,10 @@ final class VehicleSummonJob {
                 return hitch(player);
             case DRIVE:
                 return drive(player);
+            case SKID:
+                return skid(player);
+            case SCRIPTED_DRIVE:
+                return scriptedDrive(player);
             case CLIMB:
             case FLY_TO_PLAYER:
             case FLY_TO_LANDING:
@@ -625,6 +648,12 @@ final class VehicleSummonJob {
             }
         }
         placeShape = trailer != null ? shape.withTrailer(trailer) : shape;
+        //Validate the requested arrival mode against the vehicle's allowed modes; trailers and water always use normal.
+        if (isAircraft || trailer != null || !medium.onLand) {
+            arrivalMode = ArrivalMode.NORMAL;
+        } else {
+            arrivalMode = requestedMode.resolveAllowed(vehicle.getAllowedArrivalModesMask(), vehicle.getDefaultArrivalMode());
+        }
         if (flyIn) {
             return flight.start(player);
         }
@@ -653,7 +682,62 @@ final class VehicleSummonJob {
     /**How fast the vehicle drives in, in m/s.**/
     private double getCruiseSpeed() {
         double speed = vehicle.getSummonSpeed();
-        return (speed > 0 ? speed : DEFAULT_SUMMON_SPEED) / 3.6;
+        double base = (speed > 0 ? speed : DEFAULT_SUMMON_SPEED) / 3.6;
+        if (arrivalMode == ArrivalMode.SKID || arrivalMode == ArrivalMode.SCRIPTED) {
+            double skidSpeed = vehicle.getSummonSkidSpeed();
+            return skidSpeed > 0 ? skidSpeed / 3.6 : Math.max(base, DEFAULT_SKID_SPEED / 3.6);
+        }
+        return base;
+    }
+
+    /**Configured normal braking rate in m/s^2.**/
+    private double getConfiguredBraking() {
+        double braking = vehicle.getSummonBraking();
+        return braking > 0 ? braking : BRAKING;
+    }
+
+    /**Configured tight-turn planning speed in m/s.**/
+    private double getConfiguredTurnSpeed() {
+        double turnSpeed = vehicle.getSummonTurnSpeed();
+        return turnSpeed > 0 ? turnSpeed / 3.6 : TURN_SPEED;
+    }
+
+    /**Configured max lateral acceleration in turns, in m/s^2.**/
+    private double getConfiguredSideAcceleration() {
+        double sideAccel = vehicle.getSummonSideAcceleration();
+        if (sideAccel > 0) {
+            return sideAccel;
+        }
+        return (arrivalMode == ArrivalMode.SKID || arrivalMode == ArrivalMode.SCRIPTED) ? SKID_SIDE_ACCELERATION : 3.0;
+    }
+
+    private double getSkidAngle() {
+        double angle = vehicle.getSummonSkidAngle();
+        return angle > 0 ? Math.min(GroundAutopilot.MAX_SKID_ANGLE, angle) : GroundAutopilot.DEFAULT_SKID_ANGLE;
+    }
+
+    private double getSkidBraking() {
+        double braking = vehicle.getSummonSkidBraking();
+        return braking > 0 ? braking : GroundAutopilot.DEFAULT_SKID_BRAKING;
+    }
+
+    private double getSkidRoll() {
+        double roll = vehicle.getSummonSkidRoll();
+        return roll > 0 ? roll : GroundAutopilot.DEFAULT_SKID_ROLL;
+    }
+
+    private double getSkidPitch() {
+        double pitch = vehicle.getSummonSkidPitch();
+        return pitch > 0 ? pitch : GroundAutopilot.DEFAULT_SKID_PITCH;
+    }
+
+    private double getSkidTriggerDistance(double speed) {
+        double configured = vehicle.getSummonSkidDistance();
+        if (configured > 0) {
+            return configured;
+        }
+        double braking = Math.max(4.0, getSkidBraking());
+        return Math.max(6.0, Math.min(18.0, speed * speed / (2.0 * braking) * 1.15));
     }
 
     /**
@@ -727,6 +811,7 @@ final class VehicleSummonJob {
         settings.allowReverse = mayStop && REVERSE_ENABLED && vehicle.canReverse();
         settings.allowPivot = mayStop && PIVOT_ENABLED && vehicle.canPivot();
         settings.pivotRate = PIVOT_RATE;
+        settings.approachSideBias = vehicle.getSummonApproachSideBias();
         settings.trailer = trailer;
         setArrival(settings.arrival);
         return new RoutePlanner(new PoseChecker(terrain, shape), kinematics, settings, center, Math.toDegrees(lookAngle));
@@ -844,7 +929,7 @@ final class VehicleSummonJob {
      * plus {@link #TURN_RADIUS_MARGIN}, or infinity if it can't steer.
      */
     private double getTurnRadius() {
-        return TURN_RADIUS_MARGIN * kinematics.getTurnRadius(TURN_SPEED);
+        return TURN_RADIUS_MARGIN * kinematics.getTurnRadius(getConfiguredTurnSpeed());
     }
 
     /**
@@ -977,8 +1062,9 @@ final class VehicleSummonJob {
         SpeedProfile.Settings settings = new SpeedProfile.Settings();
         settings.cruiseSpeed = getCruiseSpeed();
         settings.steeringMargin = TURN_RADIUS_MARGIN;
+        settings.sideAcceleration = getConfiguredSideAcceleration();
         plannedBraking = getPlannedBraking();
-        settings.braking = plannedBraking;
+        settings.braking = arrivalMode == ArrivalMode.SKID || arrivalMode == ArrivalMode.SCRIPTED ? Math.max(plannedBraking, getSkidBraking()) : plannedBraking;
         settings.minSpeed = MIN_SPEED;
         double startSpeed;
         if (route.placed) {
@@ -992,17 +1078,18 @@ final class VehicleSummonJob {
     }
 
     /**
-     * How hard to plan to brake, in m/s per second: {@link #BRAKING}, or less if this drive or an earlier one of this
-     * kind of vehicle has found its brakes can't be counted on for that.
+     * How hard to plan to brake, in m/s per second: {@link #getConfiguredBraking()}, or less if this drive or an earlier
+     * one of this kind of vehicle has found its brakes can't be counted on for that.
      */
     private double getPlannedBraking() {
+        double targetBraking = getConfiguredBraking();
         if (driver != null && driver.hasLearntBraking()) {
-            return DriveControls.getPlannedBraking(BRAKING, driver.getBraking(), driver.getCoasting());
+            return DriveControls.getPlannedBraking(targetBraking, driver.getBraking(), driver.getCoasting());
         }
         if (Double.isNaN(driveMemory.getBraking(kind))) {
-            return getUnlearntBraking(medium);
+            return medium.onLand ? targetBraking : BRAKING_ON_WATER;
         }
-        return driveMemory.getPlannedBraking(kind, BRAKING);
+        return driveMemory.getPlannedBraking(kind, targetBraking);
     }
 
     /**How hard to plan to brake before anything's been learnt of how a vehicle of the medium stops, in m/s per second.**/
@@ -1167,6 +1254,15 @@ final class VehicleSummonJob {
         //as it goes, as it does for automatic gearboxes, or it'd stay in first.
         vehicle.beginDriving();
         driveReport = world.isDebugEnabled() ? new SummonDriveReport(route, profile, getCruiseSpeed(), profile.speeds[0]) : null;
+        if (arrivalMode == ArrivalMode.SCRIPTED && trailer == null && route.poses.size() >= 2) {
+            double skidAngle = getSkidAngle();
+            double skidDir = chooseSkidDirection(skidAngle);
+            double skidBraking = getSkidBraking();
+            double skidDist = getSkidTriggerDistance(getCruiseSpeed());
+            GroundAutopilot.ScriptedRoute scripted = GroundAutopilot.ScriptedRoute.from(route, profile, skidDir, skidDir != 0 ? skidAngle : 0, skidBraking, skidDist, getSkidRoll(), getSkidPitch());
+            vehicle.startScriptedRoute(scripted, 0, Math.max(getSpeed(), profile.speeds[0]));
+            setPhase(Phase.SCRIPTED_DRIVE);
+        }
     }
 
     /**Starts steering along the current route, from the rudder input the vehicle has, and looking out along it afresh.**/
@@ -1251,10 +1347,20 @@ final class VehicleSummonJob {
             ++driveTimeout;
             return checkProgress(player, position);
         }
+        //Option A: hand off the final stretch to the scripted terminal skid controller.
+        boolean lastLeg = !command.reverse && !command.pivot && command.remaining <= command.legRemaining + 1e-6;
+        if (arrivalMode == ArrivalMode.SKID && trailer == null && lastLeg && speed >= MIN_SKID_ENTRY_SPEED && command.remaining <= getSkidTriggerDistance(speed)) {
+            double skidAngle = getSkidAngle();
+            double skidDir = chooseSkidDirection(skidAngle);
+            vehicle.startSkid(route.goal.x, route.goal.z, route.goal.yaw, speed, skidDir, skidDir != 0 ? skidAngle : 0, getSkidBraking(), getSkidRoll(), getSkidPitch());
+            setPhase(Phase.SKID);
+            return false;
+        }
         DriveControls.Controls controls = driver.update(command, speed, vehicle.isGoingInReverse(), shifting);
         if (controls.park) {
             reportDrive(player, controls.parkReason, command, speed);
             park();
+            vehicle.triggerArrivalCues();
             message(player, LanguageSystem.INTERACT_PHONE_ARRIVED);
             return true;
         }
@@ -1268,6 +1374,110 @@ final class VehicleSummonJob {
         applyControls(controls);
         startFollowIfMoved(player, command, speed);
         return checkProgress(player, position);
+    }
+
+    /**Runs Phase.SKID (Option A terminal scripted skid-to-stop).**/
+    private boolean skid(ISummonPlayer player) {
+        if (vehicle.isGroundAutopilotFinished() || phaseTicks >= MAX_SKID_TIMEOUT) {
+            vehicle.stopGroundAutopilot();
+            park();
+            vehicle.triggerArrivalCues();
+            message(player, LanguageSystem.INTERACT_PHONE_ARRIVED);
+            return true;
+        }
+        return false;
+    }
+
+    /**Runs Phase.SCRIPTED_DRIVE (Option B full scripted ground autopilot with GiveWay safety).**/
+    private boolean scriptedDrive(ISummonPlayer player) {
+        if (phaseTicks == DEBUG_SEND_DELAY) {
+            vehicle.syncScriptedRoute();
+            if (planMarkers != null) {
+                vehicle.sendDebugMarkers(planMarkers);
+            }
+        } else if (planMarkers != null && phaseTicks % DEBUG_RESEND_INTERVAL == 0) {
+            vehicle.sendDebugMarkers(planMarkers);
+        }
+        if (vehicle.isGroundAutopilotFinished()) {
+            vehicle.stopGroundAutopilot();
+            park();
+            vehicle.triggerArrivalCues();
+            message(player, LanguageSystem.INTERACT_PHONE_ARRIVED);
+            return true;
+        }
+        double along = vehicle.getScriptedAlong();
+        double speed = vehicle.getScriptedSpeed();
+        double lookahead = giveWay.getLookahead(speed * speed / (2.0 * Math.max(4.0, getSkidBraking())));
+        Point3D playerPos = player.getPosition();
+        double playerBlocked = GiveWay.findBlocked(route, profile.distances, shape, along, lookahead, playerPos.x, playerPos.y, playerPos.z, PLAYER_RADIUS, PLAYER_HEIGHT);
+        GiveWay.State way = giveWay.update(playerBlocked, along, lookahead);
+        if (way == GiveWay.State.GAVE_UP) {
+            vehicle.stopGroundAutopilot();
+            park();
+            message(player, LanguageSystem.INTERACT_PHONE_BLOCKED);
+            return true;
+        }
+        double otherBlocked = -1;
+        if (phaseTicks % OBSTACLE_CHECK_INTERVAL == OBSTACLE_CHECK_TICK) {
+            findObstacles(player, along, lookahead + speed * OBSTACLE_CHECK_INTERVAL * DriveControls.TICK);
+        }
+        for (double[] box : obstacles) {
+            double at = GiveWay.findBlocked(route, profile.distances, shape, along, lookahead, box[0], box[1], box[2], box[3], box[4], box[5], OBSTACLE_MARGIN);
+            if (at >= 0 && (otherBlocked < 0 || at < otherBlocked)) {
+                otherBlocked = at;
+            }
+        }
+        GiveWay.State otherWay = giveWayToOthers.update(otherBlocked, along, lookahead);
+        if (otherWay == GiveWay.State.GAVE_UP) {
+            vehicle.stopGroundAutopilot();
+            return onStuck(player);
+        }
+        boolean waiting = way == GiveWay.State.WAITING || otherWay == GiveWay.State.WAITING;
+        vehicle.setScriptedPaused(waiting);
+        if (waiting) {
+            ++driveTimeout;
+        }
+        if (phaseTicks > driveTimeout) {
+            vehicle.stopGroundAutopilot();
+            return onStuck(player);
+        }
+        return false;
+    }
+
+    /**
+     * Picks whether the terminal skid swings the tail left (+1), right (-1), or stays straight (0) in tight spaces.
+     * Checks swept clearance around the goal pose so a tail-out powerslide never clips walls or the player.
+     */
+    private double chooseSkidDirection(double peakAngle) {
+        if (peakAngle <= 5 || route == null || route.goal == null) {
+            return 0;
+        }
+        //Prefer swinging the tail away from the player so the door sweeps cleanly toward them.
+        RouteGoal goal = route.goal;
+        double toPlayerYaw = yawTowards(goal.getGround(), planCenter);
+        double playerSide = RotationMatrix.clampAngle(toPlayerYaw - goal.yaw);
+        double preferred = playerSide >= 0 ? -1 : 1;
+        PoseChecker checker = new PoseChecker(newTerrain(), shape);
+        checker.keepClear(planCenter, PLAYER_RADIUS);
+        if (canSweepSkid(checker, goal, preferred, peakAngle)) {
+            return preferred;
+        }
+        if (canSweepSkid(checker, goal, -preferred, peakAngle)) {
+            return -preferred;
+        }
+        return 0;
+    }
+
+    /**Checks whether the vehicle shape fits through the swept yaw range of a terminal skid at the goal.**/
+    private boolean canSweepSkid(PoseChecker checker, RouteGoal goal, double dir, double peakAngle) {
+        int steps = Math.max(3, (int) Math.ceil(peakAngle / 15.0));
+        for (int i = 1; i <= steps; ++i) {
+            double yaw = RotationMatrix.clampAngle(goal.yaw + dir * peakAngle * i / steps);
+            if (!checker.canDrive(goal.x, goal.y, goal.z, yaw)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**Does what the controls say to the vehicle.**/
@@ -1595,11 +1805,13 @@ final class VehicleSummonJob {
 
     void stopControls() {
         rememberDriving();
+        vehicle.stopGroundAutopilot();
         vehicle.stopControls();
     }
 
     void park() {
         rememberDriving();
+        vehicle.stopGroundAutopilot();
         vehicle.park();
     }
 

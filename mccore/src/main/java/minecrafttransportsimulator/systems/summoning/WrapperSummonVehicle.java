@@ -17,6 +17,7 @@ import minecrafttransportsimulator.mcinterface.IWrapperNBT;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
+import minecrafttransportsimulator.systems.navigation.GroundAutopilot;
 import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
@@ -109,6 +110,116 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
     }
 
     @Override
+    public ArrivalMode getDefaultArrivalMode() {
+        return VehiclePhone.getDefaultArrivalMode(vehicle);
+    }
+
+    @Override
+    public int getAllowedArrivalModesMask() {
+        return VehiclePhone.getAllowedArrivalModesMask(vehicle);
+    }
+
+    @Override
+    public double getSummonBraking() {
+        return vehicle.summonBrakingVar.currentValue;
+    }
+
+    @Override
+    public double getSummonTurnSpeed() {
+        return vehicle.summonTurnSpeedVar.currentValue;
+    }
+
+    @Override
+    public double getSummonSideAcceleration() {
+        return vehicle.summonSideAccelerationVar.currentValue;
+    }
+
+    @Override
+    public double getSummonApproachSideBias() {
+        return vehicle.summonApproachSideBiasVar.currentValue;
+    }
+
+    @Override
+    public double getSummonSkidSpeed() {
+        return vehicle.summonSkidSpeedVar.currentValue;
+    }
+
+    @Override
+    public double getSummonSkidAngle() {
+        return vehicle.summonSkidAngleVar.currentValue;
+    }
+
+    @Override
+    public double getSummonSkidBraking() {
+        return vehicle.summonSkidBrakingVar.currentValue;
+    }
+
+    @Override
+    public double getSummonSkidDistance() {
+        return vehicle.summonSkidDistanceVar.currentValue;
+    }
+
+    @Override
+    public double getSummonSkidRoll() {
+        return vehicle.summonSkidRollVar.currentValue;
+    }
+
+    @Override
+    public double getSummonSkidPitch() {
+        return vehicle.summonSkidPitchVar.currentValue;
+    }
+
+    @Override
+    public void startSkid(double targetX, double targetZ, double targetYaw, double entrySpeed, double skidDir, double skidAngle, double skidBraking, double skidRoll, double skidPitch) {
+        GroundAutopilot.startSkid(vehicle, targetX, targetZ, targetYaw, entrySpeed, skidDir, skidAngle, skidBraking, skidRoll, skidPitch);
+    }
+
+    @Override
+    public void startScriptedRoute(GroundAutopilot.ScriptedRoute route, double startAlong, double startSpeed) {
+        GroundAutopilot.startScriptedRoute(vehicle, route, startAlong, startSpeed);
+    }
+
+    @Override
+    public void syncScriptedRoute() {
+        GroundAutopilot.syncScriptedRoute(vehicle);
+    }
+
+    @Override
+    public void setScriptedPaused(boolean paused) {
+        GroundAutopilot.setPaused(vehicle, paused);
+    }
+
+    @Override
+    public void stopGroundAutopilot() {
+        GroundAutopilot.stop(vehicle);
+    }
+
+    @Override
+    public boolean isGroundAutopilotActive() {
+        return GroundAutopilot.isActive(vehicle);
+    }
+
+    @Override
+    public boolean isGroundAutopilotFinished() {
+        return GroundAutopilot.isFinished(vehicle);
+    }
+
+    @Override
+    public double getScriptedAlong() {
+        return GroundAutopilot.getScriptedAlong(vehicle);
+    }
+
+    @Override
+    public double getScriptedSpeed() {
+        return GroundAutopilot.getScriptedSpeed(vehicle);
+    }
+
+    @Override
+    public void triggerArrivalCues() {
+        VehiclePhone.triggerArrivalCues(vehicle);
+    }
+
+    @Override
     public double[] getAlignPoint(double arrivalAngle) {
         return ArrivalPlanner.getAlignPoint(vehicle, arrivalAngle);
     }
@@ -120,6 +231,7 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
 
     @Override
     public void beginDriving() {
+        VehiclePhone.cancelArrivalCues(vehicle);
         ComputedVariable driving = vehicle.getOrCreateVariable(VehiclePhone.VAR_DRIVING);
         if (!driving.isActive) {
             vehicle.getOrCreateVariable(VehiclePhone.VAR_SIMPLE_THROTTLE_BEFORE).setActive(vehicle.isSimpleThrottleVar.isActive, false);
@@ -132,6 +244,7 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
 
     @Override
     public void stopControls() {
+        GroundAutopilot.stop(vehicle);
         ComputedVariable driving = vehicle.getOrCreateVariable(VehiclePhone.VAR_DRIVING);
         if (driving.isActive) {
             ComputedVariable simpleThrottleBefore = vehicle.getOrCreateVariable(VehiclePhone.VAR_SIMPLE_THROTTLE_BEFORE);

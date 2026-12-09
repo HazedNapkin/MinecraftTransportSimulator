@@ -16,6 +16,7 @@ import minecrafttransportsimulator.packloading.JSONParser;
 import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.LanguageSystem.LanguageEntry;
+import minecrafttransportsimulator.systems.navigation.GroundAutopilot;
 
 /**
  * A ground device is simply a part of a vehicle that touches the ground.
@@ -140,7 +141,10 @@ public class PartGroundDevice extends APart {
                 animateAsOnGround = true;
 
                 //If we aren't skipping angular calcs, change our velocity accordingly.
-                if (!skipAngularCalcs) {
+                if (GroundAutopilot.isSkidding(vehicleOn)) {
+                    prevAngularVelocity = angularVelocity;
+                    angularVelocity = 0;
+                } else if (!skipAngularCalcs) {
                     prevAngularVelocity = angularVelocity;
                     angularVelocity = getDesiredAngularVelocity();
                 }
@@ -271,7 +275,7 @@ public class PartGroundDevice extends APart {
             case ("ground_contacted"):
                 return new ComputedVariable(this, variable, partialTicks -> contactThisTick ? 1 : 0, false);
             case ("ground_skidding"):
-                return new ComputedVariable(this, variable, partialTicks -> skipAngularCalcs ? 1 : 0, false);
+                return new ComputedVariable(this, variable, partialTicks -> skipAngularCalcs || GroundAutopilot.isSkidding(vehicleOn) ? 1 : 0, false);
             case ("ground_slipping"):
                 return new ComputedVariable(this, variable, partialTicks -> vehicleOn != null && vehicleOn.slipping && animateAsOnGround ? 1 : 0, false);
             case ("ground_distance"):

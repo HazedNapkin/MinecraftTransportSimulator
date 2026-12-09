@@ -245,6 +245,9 @@ public class LanguageSystem {
     public static final LanguageEntry GUI_PHONE_CALL = new LanguageEntry("gui.phone.call", "Call");
     public static final LanguageEntry GUI_PHONE_STOP = new LanguageEntry("gui.phone.stop", "Stop");
     public static final LanguageEntry GUI_PHONE_FAR = new LanguageEntry("gui.phone.far", "far");
+    public static final LanguageEntry GUI_PHONE_MODE_NORMAL = new LanguageEntry("gui.phone.mode.normal", "Normal");
+    public static final LanguageEntry GUI_PHONE_MODE_SKID = new LanguageEntry("gui.phone.mode.skid", "Skid");
+    public static final LanguageEntry GUI_PHONE_MODE_SCRIPTED = new LanguageEntry("gui.phone.mode.scripted", "Script");
     public static final LanguageEntry GUI_PHONE_EMPTY = new LanguageEntry("gui.phone.empty", "No vehicles registered.  Sneak-use a vehicle with the phone to add it.");
     public static final LanguageEntry GUI_PHONE_HINT = new LanguageEntry("gui.phone.hint", "Sneak-use a vehicle to add it.");
 

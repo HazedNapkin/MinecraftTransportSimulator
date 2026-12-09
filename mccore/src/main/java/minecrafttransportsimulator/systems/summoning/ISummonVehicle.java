@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
+import minecrafttransportsimulator.systems.navigation.GroundAutopilot;
 import minecrafttransportsimulator.systems.navigation.IDrivenVehicle;
 import minecrafttransportsimulator.systems.navigation.Trailer;
 import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
@@ -50,6 +51,94 @@ interface ISummonVehicle extends IDrivenVehicle {
     double getArrivalAngle();
 
     double getArrivalGap();
+
+    /**The vehicle's default arrival mode from JSON (defaults to {@link ArrivalMode#NORMAL}).**/
+    default ArrivalMode getDefaultArrivalMode() {
+        return ArrivalMode.NORMAL;
+    }
+
+    /**Bitmask of arrival modes allowed for this vehicle (defaults to {@link ArrivalMode#DEFAULT_MASK}).**/
+    default int getAllowedArrivalModesMask() {
+        return ArrivalMode.DEFAULT_MASK;
+    }
+
+    /**Optional pack tuning fields, each 0 if unset.**/
+    default double getSummonBraking() {
+        return 0;
+    }
+
+    default double getSummonTurnSpeed() {
+        return 0;
+    }
+
+    default double getSummonSideAcceleration() {
+        return 0;
+    }
+
+    default double getSummonApproachSideBias() {
+        return 0;
+    }
+
+    default double getSummonSkidSpeed() {
+        return 0;
+    }
+
+    default double getSummonSkidAngle() {
+        return 0;
+    }
+
+    default double getSummonSkidBraking() {
+        return 0;
+    }
+
+    default double getSummonSkidDistance() {
+        return 0;
+    }
+
+    default double getSummonSkidRoll() {
+        return 0;
+    }
+
+    default double getSummonSkidPitch() {
+        return 0;
+    }
+
+    //Scripted ground autopilot (Option A terminal skid and Option B full scripted route).
+
+    default void startSkid(double targetX, double targetZ, double targetYaw, double entrySpeed, double skidDir, double skidAngle, double skidBraking, double skidRoll, double skidPitch) {
+    }
+
+    default void startScriptedRoute(GroundAutopilot.ScriptedRoute route, double startAlong, double startSpeed) {
+    }
+
+    default void syncScriptedRoute() {
+    }
+
+    default void setScriptedPaused(boolean paused) {
+    }
+
+    default void stopGroundAutopilot() {
+    }
+
+    default boolean isGroundAutopilotActive() {
+        return false;
+    }
+
+    default boolean isGroundAutopilotFinished() {
+        return true;
+    }
+
+    default double getScriptedAlong() {
+        return 0;
+    }
+
+    default double getScriptedSpeed() {
+        return 0;
+    }
+
+    /**Triggers optional arrival cues (brake light hold, horn chirp, headlight flash) on arrival.**/
+    default void triggerArrivalCues() {
+    }
 
     /**The point to line up opposite the player, in its local space as {x, z}: see {@link ArrivalPlanner#getAlignPoint}.**/
     double[] getAlignPoint(double arrivalAngle);

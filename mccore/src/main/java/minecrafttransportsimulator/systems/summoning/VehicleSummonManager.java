@@ -19,6 +19,7 @@ import minecrafttransportsimulator.packets.instances.PacketVehiclePhoneAction.Ph
 import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
+import minecrafttransportsimulator.systems.navigation.GroundAutopilot;
 import minecrafttransportsimulator.systems.summoning.VehiclePhone.PhoneEntry;
 
 /**
@@ -85,7 +86,18 @@ public final class VehicleSummonManager {
                     VehiclePhone.message(player, LanguageSystem.INTERACT_PHONE_COOLDOWN, (cooldownLeft + 19) / 20);
                     break;
                 }
-                startCall(getSummonWorld(world), player.getID(), vehicleID, entry.name);
+                startCall(getSummonWorld(world), player.getID(), vehicleID, entry.name, entry.mode);
+                break;
+            }
+            case CYCLE_MODE: {
+                EntityVehicleF_Physics loaded = VehiclePhone.getLoadedVehicle(world, vehicleID);
+                if (loaded != null) {
+                    entry.allowedModesMask = VehiclePhone.getAllowedArrivalModesMask(loaded);
+                }
+                if (ArrivalMode.countAllowed(entry.allowedModesMask) > 1) {
+                    entry.mode = entry.mode.nextAllowed(entry.allowedModesMask);
+                    VehiclePhone.setEntries(stack, entries);
+                }
                 break;
             }
             case STOP: {
@@ -131,8 +143,13 @@ public final class VehicleSummonManager {
 
     /**Starts a call to the vehicle for the player, in place of any call it's already on.**/
     static void startCall(ISummonWorld world, UUID playerID, UUID vehicleID, String name) {
+        startCall(world, playerID, vehicleID, name, ArrivalMode.NORMAL);
+    }
+
+    /**Starts a call to the vehicle for the player with the requested arrival mode, in place of any call it's already on.**/
+    static void startCall(ISummonWorld world, UUID playerID, UUID vehicleID, String name, ArrivalMode requestedMode) {
         endCall(vehicleID, playerID);
-        VehicleSummonJob job = new VehicleSummonJob(world, playerID, vehicleID, name);
+        VehicleSummonJob job = new VehicleSummonJob(world, playerID, vehicleID, name, requestedMode);
         job.callTick = serverTicks;
         jobs.put(vehicleID, job);
     }
@@ -244,13 +261,21 @@ public final class VehicleSummonManager {
             //Check once a second, and on the first tick too, so a vehicle loaded in a state a call left it in is
             //parked or held before its own physics has a second to move it, like an aircraft dropping out of the sky.
             if (vehicle.ticksExisted % 20 == 0 || vehicle.ticksExisted == 1) {
-                if (vehicle.getOrCreateVariable(VehiclePhone.VAR_DRIVING).isActive && !jobs.containsKey(VehiclePhone.getPhoneID(vehicle))) {
+                boolean hasJob = jobs.containsKey(VehiclePhone.getPhoneID(vehicle));
+                if (vehicle.getOrCreateVariable(VehiclePhone.VAR_DRIVING).isActive && !hasJob) {
                     //Left driving by a call that no longer exists, like one cut off by the vehicle unloading.  Park it.
                     new WrapperSummonVehicle(vehicle).park();
                 }
+                if (GroundAutopilot.isActive(vehicle) && (!hasJob || VehiclePhone.hasPlayerRider(vehicle))) {
+                    //Ground autopilot left on from a call that ended or a player got in.  Stop it cleanly.
+                    GroundAutopilot.stop(vehicle);
+                    if (!VehiclePhone.hasPlayerRider(vehicle)) {
+                        new WrapperSummonVehicle(vehicle).park();
+                    }
+                }
                 VehiclePhone.holdIfFlownBefore(vehicle);
                 boolean held = vehicle.getOrCreateVariable(VehiclePhone.VAR_FLY_HELD).isActive;
-                if (!held && FlightAutopilot.isActive(vehicle) && !jobs.containsKey(VehiclePhone.getPhoneID(vehicle))) {
+                if (!held && FlightAutopilot.isActive(vehicle) && !hasJob) {
                     //Flight left on from a call that no longer exists, like one cut off by a restart.  Hold it where it is.
                     VehiclePhone.holdInAir(vehicle);
                 } else if (held && VehiclePhone.hasPlayerRider(vehicle)) {
@@ -258,8 +283,10 @@ public final class VehicleSummonManager {
                     VehiclePhone.releaseHold(vehicle);
                 }
             }
+            VehiclePhone.tickArrivalCues(vehicle);
         }
         FlightAutopilot.apply(vehicle);
+        GroundAutopilot.apply(vehicle);
     }
 
     /**

@@ -225,6 +225,64 @@ public class JSONVehicle extends AJSONPartProvider {
         @JSONDescription("How far from the player the nearest part of this vehicle stops when called with a vehicle phone, in blocks.  0 (the default) uses 1.2.")
         public float summonArrivalGap;
 
+        @JSONDescription("Default arrival mode when called with a vehicle phone: \"normal\" (real controls, default), \"skid\" (real high-speed approach with a scripted terminal skid-to-stop), or \"scripted\" (full scripted kinematic drive with corner drifting and skid-to-stop).")
+        public String summonArrivalMode;
+
+        @JSONDescription("Arrival modes players may choose between on the vehicle phone for this vehicle (any of \"normal\", \"skid\", \"scripted\").  If omitted or empty, only summonArrivalMode is enabled (defaulting to \"normal\" with no skid arrivals enabled).")
+        public List<String> summonArrivalModes;
+
+        @ModifiableValue
+        @JSONDescription("Planned braking deceleration for normal phone arrivals, in m/s^2.  0 (the default) uses 2.5.")
+        public float summonBraking;
+
+        @ModifiableValue
+        @JSONDescription("Target speed planned for tight turns on phone arrivals, in km/h.  0 (the default) uses 10.8 (3 m/s).")
+        public float summonTurnSpeed;
+
+        @ModifiableValue
+        @JSONDescription("Maximum sideways acceleration planned in turns on phone arrivals, in m/s^2.  0 (the default) uses 3.0.")
+        public float summonSideAcceleration;
+
+        @ModifiableValue
+        @JSONDescription("How strongly spawn selection prefers approaching from the player's front-side peripheral view (around 45 degrees off look direction) rather than straight ahead.  0 (the default) has no side bias.")
+        public float summonApproachSideBias;
+
+        @ModifiableValue
+        @JSONDescription("Approach speed when using \"skid\" or \"scripted\" arrival mode, in km/h.  0 (the default) uses the greater of summonSpeed and 60.")
+        public float summonSkidSpeed;
+
+        @ModifiableValue
+        @JSONDescription("Peak tail-out slip angle during the scripted skid-to-stop, in degrees.  0 (the default) uses 65.  Clamped to 0..110.")
+        public float summonSkidAngle;
+
+        @ModifiableValue
+        @JSONDescription("Deceleration during the scripted skid-to-stop, in m/s^2.  0 (the default) uses 10.0.")
+        public float summonSkidBraking;
+
+        @ModifiableValue
+        @JSONDescription("Distance from the arrival spot at which the terminal scripted skid begins, in blocks.  0 (the default) computes it automatically from entry speed and summonSkidBraking.")
+        public float summonSkidDistance;
+
+        @ModifiableValue
+        @JSONDescription("Maximum outward body roll angle during a scripted skid or drift, in degrees.  0 (the default) uses 6.0.")
+        public float summonSkidRoll;
+
+        @ModifiableValue
+        @JSONDescription("Maximum nose-dive pitch angle under hard braking during a scripted skid, in degrees.  0 (the default) uses 4.0.")
+        public float summonSkidPitch;
+
+        @ModifiableValue
+        @JSONDescription("If true, sounds a brief horn chirp when the vehicle finishes arriving from a phone call.")
+        public boolean summonArrivalHorn;
+
+        @ModifiableValue
+        @JSONDescription("If true, briefly flashes the headlights when the vehicle finishes arriving from a phone call.")
+        public boolean summonArrivalFlash;
+
+        @ModifiableValue
+        @JSONDescription("How long brake lights stay lit after the vehicle arrives from a phone call, in seconds.  0 (the default) uses 0.4; a negative value disables brake-light hold.")
+        public float summonArrivalBrakeHold;
+
         @ModifiableValue
         @JSONDescription("The factor of which to apply gravity to this vehicle. If defined, will override the main mtsconfig file value.")
         public float gravityFactor;

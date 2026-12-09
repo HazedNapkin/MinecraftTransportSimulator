@@ -45,6 +45,7 @@ public class PacketVehiclePhoneAction extends APacketPlayer {
     public enum PhoneAction {
         SUMMON,
         STOP,
-        REMOVE
+        REMOVE,
+        CYCLE_MODE
     }
 }

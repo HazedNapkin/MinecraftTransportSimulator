@@ -1,7 +1,9 @@
 package minecrafttransportsimulator.systems.summoning;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import minecrafttransportsimulator.baseclasses.ComputedVariable;
@@ -49,12 +51,21 @@ public final class VehiclePhone {
      */
     static final String VAR_DRIVING = "phone_drive";
     static final String VAR_SIMPLE_THROTTLE_BEFORE = "phone_drive_simplethrottle";
+    /**Arrival cue countdown variables ticked on the server in {@link VehicleSummonManager#onVehicleTick}.**/
+    private static final String VAR_CUE_BRAKE = "phone_cue_brake";
+    private static final String VAR_CUE_HORN = "phone_cue_horn";
+    private static final String VAR_CUE_FLASH = "phone_cue_flash";
+    private static final String VAR_CUE_FLASH_BEFORE = "phone_cue_flash_before";
+    private static final double DEFAULT_BRAKE_HOLD_SECONDS = 0.4;
+    private static final int HORN_CHIRP_TICKS = 5;
+    private static final int HEADLIGHT_FLASH_TICKS = 10;
     static final int MAX_VEHICLES = 8;
     /**Top speed the summon flight uses to hold an aircraft in place, in blocks per tick.**/
     private static final double HOLD_SPEED = 0.2;
     /**Same reach as the clicks that {@link minecrafttransportsimulator.systems.ControlSystem} sends to entities.**/
     private static final double CLICK_DISTANCE = 3.5;
     private static final String DATA_VEHICLES = "phoneVehicles";
+    private static final String DATA_VEHICLE_MODES = "phoneVehicleModes";
     /**Saved with the vehicle, and on its item when picked up, so placing it again keeps the ID phones know it by.**/
     public static final String PHONE_UUID_TAG = "phoneUUID";
     private static final String ENTRY_SEPARATOR = ";";
@@ -88,7 +99,9 @@ public final class VehiclePhone {
             //It only reaches clients when they next load the vehicle, but until then they fall back to the same ID.
             vehicle.phoneUUID = phoneID;
         }
-        entries.add(new PhoneEntry(phoneID, name));
+        ArrivalMode defaultMode = getDefaultArrivalMode(vehicle);
+        int allowedMask = getAllowedArrivalModesMask(vehicle);
+        entries.add(new PhoneEntry(phoneID, name, defaultMode, allowedMask));
         setEntries(stack, entries);
         LOCATIONS.update(vehicle, phoneID);
         message(player, LanguageSystem.INTERACT_PHONE_REGISTERED, name);
@@ -167,6 +180,98 @@ public final class VehiclePhone {
         return vehicle.summonFlyInVar.isActive;
     }
 
+    /**The vehicle's default arrival mode from its JSON definition (defaults to {@link ArrivalMode#NORMAL}).**/
+    public static ArrivalMode getDefaultArrivalMode(EntityVehicleF_Physics vehicle) {
+        return ArrivalMode.fromId(vehicle.definition.motorized.summonArrivalMode);
+    }
+
+    /**Bitmask of arrival modes enabled for this vehicle in its JSON definition (defaults to normal only).**/
+    public static int getAllowedArrivalModesMask(EntityVehicleF_Physics vehicle) {
+        return ArrivalMode.maskFromDefinition(vehicle.definition.motorized.summonArrivalMode, vehicle.definition.motorized.summonArrivalModes);
+    }
+
+    /**Triggers brief arrival cues (brake-light hold, optional horn chirp and headlight flash).  Server only.**/
+    static void triggerArrivalCues(EntityVehicleF_Physics vehicle) {
+        double brakeHoldSeconds = vehicle.summonArrivalBrakeHoldVar.currentValue;
+        if (brakeHoldSeconds >= 0) {
+            int brakeTicks = (int) Math.round((brakeHoldSeconds > 0 ? brakeHoldSeconds : DEFAULT_BRAKE_HOLD_SECONDS) * 20.0);
+            if (brakeTicks > 0) {
+                vehicle.brakeVar.setTo(1, true);
+                vehicle.getOrCreateVariable(VAR_CUE_BRAKE).setTo(brakeTicks, false);
+            }
+        }
+        if (vehicle.summonArrivalHornVar.isActive) {
+            vehicle.hornVar.setTo(1, true);
+            vehicle.getOrCreateVariable(VAR_CUE_HORN).setTo(HORN_CHIRP_TICKS, false);
+        }
+        if (vehicle.summonArrivalFlashVar.isActive) {
+            ComputedVariable flashVar = vehicle.getOrCreateVariable(VAR_CUE_FLASH);
+            if (flashVar.currentValue <= 0) {
+                vehicle.getOrCreateVariable(VAR_CUE_FLASH_BEFORE).setActive(vehicle.headLightVar.isActive, false);
+            }
+            vehicle.headLightVar.setTo(1, true);
+            flashVar.setTo(HEADLIGHT_FLASH_TICKS, false);
+        }
+    }
+
+    /**Advances and finishes any active arrival cues on the vehicle.  Server only.**/
+    static void tickArrivalCues(EntityVehicleF_Physics vehicle) {
+        ComputedVariable brakeCue = vehicle.getOrCreateVariable(VAR_CUE_BRAKE);
+        ComputedVariable hornCue = vehicle.getOrCreateVariable(VAR_CUE_HORN);
+        ComputedVariable flashCue = vehicle.getOrCreateVariable(VAR_CUE_FLASH);
+        if (brakeCue.currentValue <= 0 && hornCue.currentValue <= 0 && flashCue.currentValue <= 0) {
+            return;
+        }
+        if (hasPlayerRider(vehicle)) {
+            cancelArrivalCues(vehicle);
+            return;
+        }
+        if (brakeCue.currentValue > 0) {
+            double left = brakeCue.currentValue - 1;
+            brakeCue.setTo(Math.max(0, left), false);
+            if (left <= 0) {
+                vehicle.brakeVar.setTo(0, true);
+            }
+        }
+        if (hornCue.currentValue > 0) {
+            double left = hornCue.currentValue - 1;
+            hornCue.setTo(Math.max(0, left), false);
+            if (left <= 0) {
+                vehicle.hornVar.setTo(0, true);
+            }
+        }
+        if (flashCue.currentValue > 0) {
+            double left = flashCue.currentValue - 1;
+            flashCue.setTo(Math.max(0, left), false);
+            if (left <= 0) {
+                boolean before = vehicle.getOrCreateVariable(VAR_CUE_FLASH_BEFORE).isActive;
+                vehicle.headLightVar.setActive(before, true);
+                vehicle.getOrCreateVariable(VAR_CUE_FLASH_BEFORE).setActive(false, false);
+            }
+        }
+    }
+
+    /**Cancels any in-progress arrival cues immediately and restores previous headlight/horn/brake states.  Server only.**/
+    static void cancelArrivalCues(EntityVehicleF_Physics vehicle) {
+        ComputedVariable brakeCue = vehicle.getOrCreateVariable(VAR_CUE_BRAKE);
+        if (brakeCue.currentValue > 0) {
+            brakeCue.setTo(0, false);
+            vehicle.brakeVar.setTo(0, true);
+        }
+        ComputedVariable hornCue = vehicle.getOrCreateVariable(VAR_CUE_HORN);
+        if (hornCue.currentValue > 0) {
+            hornCue.setTo(0, false);
+            vehicle.hornVar.setTo(0, true);
+        }
+        ComputedVariable flashCue = vehicle.getOrCreateVariable(VAR_CUE_FLASH);
+        if (flashCue.currentValue > 0) {
+            flashCue.setTo(0, false);
+            boolean before = vehicle.getOrCreateVariable(VAR_CUE_FLASH_BEFORE).isActive;
+            vehicle.headLightVar.setActive(before, true);
+            vehicle.getOrCreateVariable(VAR_CUE_FLASH_BEFORE).setActive(false, false);
+        }
+    }
+
     /**
      * Leaves the aircraft in the sky where it is until a player gets in.  The summon flight holds it in place, as
      * otherwise it'd be left to its own flight physics and could fall.  Server only.
@@ -223,11 +328,30 @@ public final class VehiclePhone {
         List<PhoneEntry> entries = new ArrayList<>();
         IWrapperNBT data = stack.getData();
         if (data != null) {
+            Map<UUID, ArrivalMode> modes = new HashMap<>();
+            Map<UUID, Integer> masks = new HashMap<>();
+            for (String modeValue : data.getStrings(DATA_VEHICLE_MODES)) {
+                String[] parts = modeValue.split(ENTRY_SEPARATOR);
+                if (parts.length >= 3) {
+                    try {
+                        UUID id = UUID.fromString(parts[0]);
+                        ArrivalMode mode = ArrivalMode.fromId(parts[1]);
+                        int mask = ArrivalMode.sanitizeMask(Integer.parseInt(parts[2]));
+                        modes.put(id, mode.resolveAllowed(mask, ArrivalMode.NORMAL));
+                        masks.put(id, mask);
+                    } catch (IllegalArgumentException e) {
+                        //Corrupt mode entry, fall back to defaults.
+                    }
+                }
+            }
             for (String value : data.getStrings(DATA_VEHICLES)) {
                 int split = value.indexOf(ENTRY_SEPARATOR);
                 if (split > 0) {
                     try {
-                        entries.add(new PhoneEntry(UUID.fromString(value.substring(0, split)), value.substring(split + 1)));
+                        UUID id = UUID.fromString(value.substring(0, split));
+                        int mask = masks.containsKey(id) ? masks.get(id) : ArrivalMode.DEFAULT_MASK;
+                        ArrivalMode mode = modes.containsKey(id) ? modes.get(id) : ArrivalMode.NORMAL;
+                        entries.add(new PhoneEntry(id, value.substring(split + 1), mode.resolveAllowed(mask, ArrivalMode.NORMAL), mask));
                     } catch (IllegalArgumentException e) {
                         //Corrupt entry, drop it.
                     }
@@ -243,8 +367,13 @@ public final class VehiclePhone {
             data = InterfaceManager.coreInterface.getNewNBTWrapper();
         }
         List<String> values = new ArrayList<>();
-        entries.forEach(entry -> values.add(entry.vehicleID + ENTRY_SEPARATOR + entry.name));
+        List<String> modeValues = new ArrayList<>();
+        for (PhoneEntry entry : entries) {
+            values.add(entry.vehicleID + ENTRY_SEPARATOR + entry.name);
+            modeValues.add(entry.vehicleID + ENTRY_SEPARATOR + entry.mode.id + ENTRY_SEPARATOR + entry.allowedModesMask);
+        }
         data.setStrings(DATA_VEHICLES, values);
+        data.setStrings(DATA_VEHICLE_MODES, modeValues);
         stack.setData(data);
     }
 
@@ -258,10 +387,18 @@ public final class VehiclePhone {
     public static final class PhoneEntry {
         public final UUID vehicleID;
         public final String name;
+        public ArrivalMode mode;
+        public int allowedModesMask;
 
         PhoneEntry(UUID vehicleID, String name) {
+            this(vehicleID, name, ArrivalMode.NORMAL, ArrivalMode.DEFAULT_MASK);
+        }
+
+        PhoneEntry(UUID vehicleID, String name, ArrivalMode mode, int allowedModesMask) {
             this.vehicleID = vehicleID;
             this.name = name;
+            this.allowedModesMask = ArrivalMode.sanitizeMask(allowedModesMask);
+            this.mode = (mode != null ? mode : ArrivalMode.NORMAL).resolveAllowed(this.allowedModesMask, ArrivalMode.NORMAL);
         }
     }
 }

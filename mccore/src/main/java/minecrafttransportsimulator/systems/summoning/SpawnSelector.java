@@ -61,6 +61,11 @@ final class SpawnSelector {
         /**Most the vehicle can climb and drop between neighbouring blocks.**/
         int maxUp = 1;
         int maxDown = 2;
+        /**
+         * How strongly to prefer approaching from the player's front-side peripheral view (~45 degrees off look
+         * direction) over straight ahead, in blocks of route cost.  0 (the default) applies no side bias.
+         */
+        double sideBias;
     }
 
     private final PoseChecker checker;
@@ -136,8 +141,16 @@ final class SpawnSelector {
             return;
         }
         double offFront = Math.abs(RotationMatrix.clampAngle(Math.toDegrees(Math.atan2(x - player.x, z - player.z)) - lookYaw));
-        double cost = Math.abs(cell.distance - settings.targetLength) * LENGTH_COST + offFront / 180 * BEHIND_COST;
+        double cost = Math.abs(cell.distance - settings.targetLength) * LENGTH_COST + offFront / 180 * BEHIND_COST + getSideBiasCost(offFront);
         queue.add(new Candidate(x, cell.y, z, yaw, cell.distance, cost, cell.source));
+    }
+
+    /**Extra cost for angles away from the 45-degree front-side peripheral sweep when sideBias is configured.**/
+    private double getSideBiasCost(double offFront) {
+        if (settings.sideBias <= 0) {
+            return 0;
+        }
+        return settings.sideBias * Math.min(1, Math.abs(offFront - 45) / 45);
     }
 
     /**

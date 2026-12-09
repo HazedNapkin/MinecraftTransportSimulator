@@ -15,6 +15,7 @@ import minecrafttransportsimulator.packets.instances.PacketVehiclePhoneAction;
 import minecrafttransportsimulator.packets.instances.PacketVehiclePhoneAction.PhoneAction;
 import minecrafttransportsimulator.rendering.RenderText.TextAlignment;
 import minecrafttransportsimulator.systems.LanguageSystem;
+import minecrafttransportsimulator.systems.summoning.ArrivalMode;
 import minecrafttransportsimulator.systems.summoning.VehiclePhone;
 import minecrafttransportsimulator.systems.summoning.VehiclePhone.PhoneEntry;
 
@@ -33,6 +34,7 @@ public class GUIVehiclePhone extends AGUIBase {
     private final IWrapperPlayer player;
     private final List<PhoneEntry> entries;
     private GUIComponentLabel[] distanceLabels;
+    private PhoneButton[] modeButtons;
 
     public GUIVehiclePhone(ItemItem item, IWrapperPlayer player) {
         super();
@@ -53,17 +55,20 @@ public class GUIVehiclePhone extends AGUIBase {
         if (entries.isEmpty()) {
             addComponent(new GUIComponentLabel(listLeft + 3, listTop, getColor(phone.textColor, ColorRGB.BLACK), LanguageSystem.GUI_PHONE_EMPTY.getCurrentValue(), TextAlignment.LEFT_ALIGNED, 1.0F, listWidth - 6));
             distanceLabels = new GUIComponentLabel[0];
+            modeButtons = new PhoneButton[0];
             return;
         }
 
-        //Buttons are lined up on the right of the list, with the distance just before them.
-        int distanceX = listRight - 129;
+        //Buttons are lined up on the right of the list, with the arrival mode toggle and distance just before them.
+        int distanceX = listRight - 168;
         distanceLabels = new GUIComponentLabel[entries.size()];
+        modeButtons = new PhoneButton[entries.size()];
         for (int i = 0; i < entries.size(); ++i) {
             PhoneEntry entry = entries.get(i);
             int rowY = listTop + i * ROW_HEIGHT;
             addComponent(new GUIComponentLabel(listLeft, rowY + 5, getColor(phone.textColor, ColorRGB.BLACK), entry.name, TextAlignment.LEFT_ALIGNED, 1.0F, Math.max(0, distanceX - 3 - listLeft)));
             addComponent(distanceLabels[i] = new GUIComponentLabel(distanceX, rowY + 5, getColor(phone.hintColor, ColorRGB.DARK_GRAY), "", TextAlignment.LEFT_ALIGNED, 1.0F));
+            addComponent(modeButtons[i] = new PhoneButton(listRight - 136, rowY, 40, entry.mode.label.getCurrentValue(), PhoneAction.CYCLE_MODE, entry));
             addComponent(new PhoneButton(listRight - 94, rowY, 36, LanguageSystem.GUI_PHONE_CALL.getCurrentValue(), PhoneAction.SUMMON, entry));
             addComponent(new PhoneButton(listRight - 56, rowY, 36, LanguageSystem.GUI_PHONE_STOP.getCurrentValue(), PhoneAction.STOP, entry));
             addComponent(new PhoneButton(listRight - 18, rowY, 18, "X", PhoneAction.REMOVE, entry));
@@ -76,8 +81,15 @@ public class GUIVehiclePhone extends AGUIBase {
         super.setStates();
         //Show the distance to vehicles this client has loaded.  Others are too far away to know.
         for (int i = 0; i < distanceLabels.length; ++i) {
-            EntityVehicleF_Physics vehicle = VehiclePhone.getLoadedVehicle(player.getWorld(), entries.get(i).vehicleID);
+            PhoneEntry entry = entries.get(i);
+            EntityVehicleF_Physics vehicle = VehiclePhone.getLoadedVehicle(player.getWorld(), entry.vehicleID);
             distanceLabels[i].text = vehicle != null ? (int) vehicle.position.distanceTo(player.getPosition()) + "m" : LanguageSystem.GUI_PHONE_FAR.getCurrentValue();
+            if (vehicle != null) {
+                entry.allowedModesMask = VehiclePhone.getAllowedArrivalModesMask(vehicle);
+                entry.mode = entry.mode.resolveAllowed(entry.allowedModesMask, VehiclePhone.getDefaultArrivalMode(vehicle));
+            }
+            modeButtons[i].text = entry.mode.label.getCurrentValue();
+            modeButtons[i].enabled = ArrivalMode.countAllowed(entry.allowedModesMask) > 1;
         }
     }
 
@@ -120,6 +132,14 @@ public class GUIVehiclePhone extends AGUIBase {
 
         @Override
         public void onClicked(boolean leftSide) {
+            if (action == PhoneAction.CYCLE_MODE) {
+                if (ArrivalMode.countAllowed(entry.allowedModesMask) > 1) {
+                    entry.mode = entry.mode.nextAllowed(entry.allowedModesMask);
+                    this.text = entry.mode.label.getCurrentValue();
+                    InterfaceManager.packetInterface.sendToServer(new PacketVehiclePhoneAction(player, action, entry.vehicleID));
+                }
+                return;
+            }
             InterfaceManager.packetInterface.sendToServer(new PacketVehiclePhoneAction(player, action, entry.vehicleID));
             if (action != PhoneAction.STOP) {
                 close();

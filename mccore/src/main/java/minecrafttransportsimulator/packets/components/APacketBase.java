@@ -64,6 +64,7 @@ import minecrafttransportsimulator.packets.instances.PacketVehicleControlNotific
 import minecrafttransportsimulator.packets.instances.PacketVehicleDebugMarkerChange;
 import minecrafttransportsimulator.packets.instances.PacketVehiclePhoneAction;
 import minecrafttransportsimulator.packets.instances.PacketVehicleDeployment;
+import minecrafttransportsimulator.packets.instances.PacketVehicleGroundAutopilot;
 import minecrafttransportsimulator.packets.instances.PacketVehiclePacking;
 import minecrafttransportsimulator.packets.instances.PacketVehicleServerMovement;
 import minecrafttransportsimulator.packets.instances.PacketWorldSavedDataRequest;
@@ -311,6 +312,7 @@ public abstract class APacketBase {
         InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehicleControlNotification.class);
         InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehiclePhoneAction.class);
         InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehicleDeployment.class);
+        InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehicleGroundAutopilot.class);
         InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehiclePacking.class);
         InterfaceManager.packetInterface.registerPacket(packetIndex++, PacketVehicleServerMovement.class);
 

@@ -8,6 +8,7 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
+import minecrafttransportsimulator.systems.navigation.GroundAutopilot;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
 import minecrafttransportsimulator.systems.navigation.Medium;
 import minecrafttransportsimulator.systems.navigation.Trailer;
@@ -73,6 +74,37 @@ final class FakeSummonVehicle implements ISummonVehicle {
     double summonSpeed;
     double arrivalAngle;
     double arrivalGap;
+    ArrivalMode defaultArrivalMode = ArrivalMode.NORMAL;
+    int allowedArrivalModesMask = ArrivalMode.DEFAULT_MASK;
+    double summonBraking;
+    double summonTurnSpeed;
+    double summonSideAcceleration;
+    double summonApproachSideBias;
+    double summonSkidSpeed;
+    double summonSkidAngle;
+    double summonSkidBraking;
+    double summonSkidDistance;
+    double summonSkidRoll;
+    double summonSkidPitch;
+    int arrivalCuesTriggered;
+
+    //Ground autopilot simulation.
+    int groundAutopilotMode = GroundAutopilot.MODE_OFF;
+    boolean groundAutopilotPaused;
+    boolean groundAutopilotFinished;
+    double skidStartX;
+    double skidStartZ;
+    double skidStartYaw;
+    double skidTargetX;
+    double skidTargetZ;
+    double skidTargetYaw;
+    double skidDuration;
+    double skidTick;
+    double skidDirUsed;
+    GroundAutopilot.ScriptedRoute scriptedRoute;
+    double scriptedAlong;
+    double scriptedSpeed;
+    int scriptedSyncs;
     /**Set to stop it moving at all, as if it had driven into something.**/
     boolean jammed;
     /**What kind of vehicle it is, for what drives remember of it: its type's name unless set.**/
@@ -139,6 +171,10 @@ final class FakeSummonVehicle implements ISummonVehicle {
             if (!jammed) {
                 fly();
             }
+        } else if (groundAutopilotMode != GroundAutopilot.MODE_OFF) {
+            if (!jammed) {
+                stepGroundAutopilot();
+            }
         } else if (jammed) {
             sim.velocity = 0;
         } else {
@@ -146,6 +182,51 @@ final class FakeSummonVehicle implements ISummonVehicle {
         }
         syncPose();
         stepTrailer();
+    }
+
+    /**Simulates Mode 1 (terminal skid) and Mode 2 (full scripted route) in tests.**/
+    private void stepGroundAutopilot() {
+        if (groundAutopilotMode == GroundAutopilot.MODE_SKID) {
+            skidTick += 1;
+            double u = Math.max(0, Math.min(1, skidTick / Math.max(1, skidDuration)));
+            double progress = 1.0 - Math.pow(1.0 - u, 2.2);
+            sim.x = skidStartX + (skidTargetX - skidStartX) * progress;
+            sim.z = skidStartZ + (skidTargetZ - skidStartZ) * progress;
+            sim.yaw = RotationMatrix.clampAngle(skidStartYaw + RotationMatrix.clampAngle(skidTargetYaw - skidStartYaw) * u);
+            sim.velocity = u >= 1.0 ? 0 : Math.hypot(skidTargetX - skidStartX, skidTargetZ - skidStartZ) * (1.0 - u) / Math.max(0.5, skidDuration * DriveControls.TICK);
+            if (u >= 1.0) {
+                groundAutopilotFinished = true;
+            }
+        } else if (groundAutopilotMode == GroundAutopilot.MODE_SCRIPTED && scriptedRoute != null) {
+            if (groundAutopilotPaused) {
+                scriptedSpeed = Math.max(0, scriptedSpeed - 10 * DriveControls.TICK);
+                sim.velocity = scriptedSpeed;
+                return;
+            }
+            double total = scriptedRoute.totalLength();
+            scriptedSpeed = Math.min(Math.max(scriptedSpeed + 8 * DriveControls.TICK, 4.0), 18.0);
+            scriptedAlong = Math.min(total, scriptedAlong + scriptedSpeed * DriveControls.TICK);
+            int last = scriptedRoute.x.length - 1;
+            int idx = 0;
+            while (idx + 1 < last && scriptedRoute.distances[idx + 1] < scriptedAlong) {
+                ++idx;
+            }
+            double seg = scriptedRoute.distances[idx + 1] - scriptedRoute.distances[idx];
+            double t = seg > 1e-6 ? Math.max(0, Math.min(1, (scriptedAlong - scriptedRoute.distances[idx]) / seg)) : 1;
+            sim.x = scriptedRoute.x[idx] + (scriptedRoute.x[idx + 1] - scriptedRoute.x[idx]) * t;
+            sim.z = scriptedRoute.z[idx] + (scriptedRoute.z[idx + 1] - scriptedRoute.z[idx]) * t;
+            sim.yaw = RotationMatrix.clampAngle(scriptedRoute.yaw[idx] + RotationMatrix.clampAngle(scriptedRoute.yaw[idx + 1] - scriptedRoute.yaw[idx]) * t);
+            if (scriptedAlong >= total - 0.15) {
+                sim.x = scriptedRoute.x[last];
+                sim.z = scriptedRoute.z[last];
+                sim.yaw = scriptedRoute.goalYaw;
+                scriptedSpeed = 0;
+                sim.velocity = 0;
+                groundAutopilotFinished = true;
+            } else {
+                sim.velocity = scriptedSpeed;
+            }
+        }
     }
 
     /**Hitches the trailer once it's time to, and moves it after this once it's hitched.**/
@@ -431,6 +512,135 @@ final class FakeSummonVehicle implements ISummonVehicle {
     }
 
     @Override
+    public ArrivalMode getDefaultArrivalMode() {
+        return defaultArrivalMode;
+    }
+
+    @Override
+    public int getAllowedArrivalModesMask() {
+        return allowedArrivalModesMask;
+    }
+
+    @Override
+    public double getSummonBraking() {
+        return summonBraking;
+    }
+
+    @Override
+    public double getSummonTurnSpeed() {
+        return summonTurnSpeed;
+    }
+
+    @Override
+    public double getSummonSideAcceleration() {
+        return summonSideAcceleration;
+    }
+
+    @Override
+    public double getSummonApproachSideBias() {
+        return summonApproachSideBias;
+    }
+
+    @Override
+    public double getSummonSkidSpeed() {
+        return summonSkidSpeed;
+    }
+
+    @Override
+    public double getSummonSkidAngle() {
+        return summonSkidAngle;
+    }
+
+    @Override
+    public double getSummonSkidBraking() {
+        return summonSkidBraking;
+    }
+
+    @Override
+    public double getSummonSkidDistance() {
+        return summonSkidDistance;
+    }
+
+    @Override
+    public double getSummonSkidRoll() {
+        return summonSkidRoll;
+    }
+
+    @Override
+    public double getSummonSkidPitch() {
+        return summonSkidPitch;
+    }
+
+    @Override
+    public void startSkid(double targetX, double targetZ, double targetYaw, double entrySpeed, double skidDir, double skidAngle, double skidBraking, double skidRoll, double skidPitch) {
+        groundAutopilotMode = GroundAutopilot.MODE_SKID;
+        groundAutopilotPaused = false;
+        groundAutopilotFinished = false;
+        skidStartX = sim.x;
+        skidStartZ = sim.z;
+        skidStartYaw = sim.yaw;
+        skidTargetX = targetX;
+        skidTargetZ = targetZ;
+        skidTargetYaw = targetYaw;
+        skidDirUsed = skidDir;
+        skidDuration = GroundAutopilot.computeSkidDurationTicks(Math.hypot(targetX - sim.x, targetZ - sim.z), entrySpeed, skidBraking);
+        skidTick = 0;
+    }
+
+    @Override
+    public void startScriptedRoute(GroundAutopilot.ScriptedRoute route, double startAlong, double startSpeed) {
+        groundAutopilotMode = GroundAutopilot.MODE_SCRIPTED;
+        groundAutopilotPaused = false;
+        groundAutopilotFinished = false;
+        scriptedRoute = route;
+        scriptedAlong = startAlong;
+        scriptedSpeed = startSpeed;
+        ++scriptedSyncs;
+    }
+
+    @Override
+    public void syncScriptedRoute() {
+        ++scriptedSyncs;
+    }
+
+    @Override
+    public void setScriptedPaused(boolean paused) {
+        groundAutopilotPaused = paused;
+    }
+
+    @Override
+    public void stopGroundAutopilot() {
+        groundAutopilotMode = GroundAutopilot.MODE_OFF;
+        groundAutopilotPaused = false;
+        scriptedRoute = null;
+    }
+
+    @Override
+    public boolean isGroundAutopilotActive() {
+        return groundAutopilotMode != GroundAutopilot.MODE_OFF;
+    }
+
+    @Override
+    public boolean isGroundAutopilotFinished() {
+        return groundAutopilotFinished;
+    }
+
+    @Override
+    public double getScriptedAlong() {
+        return scriptedAlong;
+    }
+
+    @Override
+    public double getScriptedSpeed() {
+        return scriptedSpeed;
+    }
+
+    @Override
+    public void triggerArrivalCues() {
+        ++arrivalCuesTriggered;
+    }
+
+    @Override
     public double[] getAlignPoint(double arrivalAngle) {
         return new double[] { 0, 0 };
     }
@@ -545,6 +755,18 @@ final class FakeSummonVehicle implements ISummonVehicle {
     /**Takes on everything a real vehicle saves, as it's spawned again from a save of the other.**/
     private void copyStateFrom(FakeSummonVehicle other) {
         kind = other.kind;
+        defaultArrivalMode = other.defaultArrivalMode;
+        allowedArrivalModesMask = other.allowedArrivalModesMask;
+        summonBraking = other.summonBraking;
+        summonTurnSpeed = other.summonTurnSpeed;
+        summonSideAcceleration = other.summonSideAcceleration;
+        summonApproachSideBias = other.summonApproachSideBias;
+        summonSkidSpeed = other.summonSkidSpeed;
+        summonSkidAngle = other.summonSkidAngle;
+        summonSkidBraking = other.summonSkidBraking;
+        summonSkidDistance = other.summonSkidDistance;
+        summonSkidRoll = other.summonSkidRoll;
+        summonSkidPitch = other.summonSkidPitch;
         riderID = other.riderID;
         riderIsPlayer = other.riderIsPlayer;
         keyID = other.keyID;

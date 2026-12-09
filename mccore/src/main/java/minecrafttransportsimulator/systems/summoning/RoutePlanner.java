@@ -74,6 +74,8 @@ final class RoutePlanner {
          * doesn't scrape them if it strays a little off it.  See {@link HybridSearch.Settings#margin}.
          */
         double margin = DEFAULT_MARGIN;
+        /**How strongly to prefer approaching from the player's front-side peripheral view (~45 deg off look).**/
+        double approachSideBias;
         /**
          * What the vehicle tows, or null if nothing.  The trailer's taken to be lined up behind it where it sets off,
          * as it is when it's placed there, or nearly is when it's driving a route that turns as gently as these do.
@@ -383,6 +385,7 @@ final class RoutePlanner {
         spawn.maxLength = getMaxLength();
         spawn.maxUp = settings.maxUp;
         spawn.maxDown = settings.maxDown;
+        spawn.sideBias = settings.approachSideBias;
         return spawn;
     }
 

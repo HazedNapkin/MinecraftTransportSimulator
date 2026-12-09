@@ -108,6 +108,19 @@ public class EntityVehicleF_Physics extends AEntityVehicleE_Powered {
     public final ComputedVariable summonArrivalAngleVar;
     public final ComputedVariable summonSpeedVar;
     public final ComputedVariable summonArrivalGapVar;
+    public final ComputedVariable summonBrakingVar;
+    public final ComputedVariable summonTurnSpeedVar;
+    public final ComputedVariable summonSideAccelerationVar;
+    public final ComputedVariable summonApproachSideBiasVar;
+    public final ComputedVariable summonSkidSpeedVar;
+    public final ComputedVariable summonSkidAngleVar;
+    public final ComputedVariable summonSkidBrakingVar;
+    public final ComputedVariable summonSkidDistanceVar;
+    public final ComputedVariable summonSkidRollVar;
+    public final ComputedVariable summonSkidPitchVar;
+    public final ComputedVariable summonArrivalHornVar;
+    public final ComputedVariable summonArrivalFlashVar;
+    public final ComputedVariable summonArrivalBrakeHoldVar;
     public final ComputedVariable gravityFactorVar;
     public final ComputedVariable axleRatioVar;
 
@@ -182,6 +195,19 @@ public class EntityVehicleF_Physics extends AEntityVehicleE_Powered {
         addVariable(this.summonArrivalAngleVar = new ComputedVariable(this, "summonArrivalAngle"));
         addVariable(this.summonSpeedVar = new ComputedVariable(this, "summonSpeed"));
         addVariable(this.summonArrivalGapVar = new ComputedVariable(this, "summonArrivalGap"));
+        addVariable(this.summonBrakingVar = new ComputedVariable(this, "summonBraking"));
+        addVariable(this.summonTurnSpeedVar = new ComputedVariable(this, "summonTurnSpeed"));
+        addVariable(this.summonSideAccelerationVar = new ComputedVariable(this, "summonSideAcceleration"));
+        addVariable(this.summonApproachSideBiasVar = new ComputedVariable(this, "summonApproachSideBias"));
+        addVariable(this.summonSkidSpeedVar = new ComputedVariable(this, "summonSkidSpeed"));
+        addVariable(this.summonSkidAngleVar = new ComputedVariable(this, "summonSkidAngle"));
+        addVariable(this.summonSkidBrakingVar = new ComputedVariable(this, "summonSkidBraking"));
+        addVariable(this.summonSkidDistanceVar = new ComputedVariable(this, "summonSkidDistance"));
+        addVariable(this.summonSkidRollVar = new ComputedVariable(this, "summonSkidRoll"));
+        addVariable(this.summonSkidPitchVar = new ComputedVariable(this, "summonSkidPitch"));
+        addVariable(this.summonArrivalHornVar = new ComputedVariable(this, "summonArrivalHorn"));
+        addVariable(this.summonArrivalFlashVar = new ComputedVariable(this, "summonArrivalFlash"));
+        addVariable(this.summonArrivalBrakeHoldVar = new ComputedVariable(this, "summonArrivalBrakeHold"));
         addVariable(this.gravityFactorVar = new ComputedVariable(this, "gravityFactor"));
         addVariable(this.axleRatioVar = new ComputedVariable(this, "axleRatio"));
     }
@@ -287,6 +313,19 @@ public class EntityVehicleF_Physics extends AEntityVehicleE_Powered {
         summonArrivalAngleVar.setTo(definition.motorized.summonArrivalAngle, false);
         summonSpeedVar.setTo(definition.motorized.summonSpeed, false);
         summonArrivalGapVar.setTo(definition.motorized.summonArrivalGap, false);
+        summonBrakingVar.setTo(definition.motorized.summonBraking, false);
+        summonTurnSpeedVar.setTo(definition.motorized.summonTurnSpeed, false);
+        summonSideAccelerationVar.setTo(definition.motorized.summonSideAcceleration, false);
+        summonApproachSideBiasVar.setTo(definition.motorized.summonApproachSideBias, false);
+        summonSkidSpeedVar.setTo(definition.motorized.summonSkidSpeed, false);
+        summonSkidAngleVar.setTo(definition.motorized.summonSkidAngle, false);
+        summonSkidBrakingVar.setTo(definition.motorized.summonSkidBraking, false);
+        summonSkidDistanceVar.setTo(definition.motorized.summonSkidDistance, false);
+        summonSkidRollVar.setTo(definition.motorized.summonSkidRoll, false);
+        summonSkidPitchVar.setTo(definition.motorized.summonSkidPitch, false);
+        summonArrivalHornVar.setActive(definition.motorized.summonArrivalHorn, false);
+        summonArrivalFlashVar.setActive(definition.motorized.summonArrivalFlash, false);
+        summonArrivalBrakeHoldVar.setTo(definition.motorized.summonArrivalBrakeHold, false);
         if (definition.motorized.gravityFactor != 0) {
             gravityFactorVar.setTo(definition.motorized.gravityFactor,false);
         } else if (!definition.motorized.isAircraft) {

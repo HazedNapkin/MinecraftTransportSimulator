@@ -309,6 +309,8 @@ A vehicle in another dimension is reported as not found. Look the vehicle up in 
 
 ### 11.8 Share search time across worlds
 
+**Done (2026-12-10), unverified in game.** `VehicleSummonManager.tickCalls` shares the time left in the server tick evenly between every call still to tick in it, in this world and the worlds still to come, and gives each call at least `MIN_SEARCH_TIME` (0.5 ms) however much is left. Tested in `VehicleSummonManagerTest`: calls in two worlds both arrive with no search time to share.
+
 `VehicleSummonManager.tickWorld` rotates the budget between calls in one world only, so the first world ticked can use it all and calls in other worlds make no progress. Share it fairly across worlds and give every planning call a small minimum each tick so none starves.
 
 ---

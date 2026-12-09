@@ -27,16 +27,22 @@ import minecrafttransportsimulator.systems.summoning.VehiclePhone.PhoneEntry;
 public final class VehicleSummonManager {
     /**
      * Most time all calls together may spend searching for spots and routes each server tick, in
-     * nanoseconds.  However many players are calling vehicles, this is all the time they get.  A ground
+     * nanoseconds, shared between them in every world.  Only {@link #MIN_SEARCH_TIME} goes over it.  A ground
      * vehicle's route takes about 200ms to plan, so this has it on its way in about a second.
      */
     private static final long SEARCH_TIME_PER_TICK = 10_000_000;
+    /**
+     * Least search time each call gets every tick, in nanoseconds, even when the calls before it have used up the
+     * tick's share.  Small enough that many calls at once barely slow the server, and enough for a planner to make
+     * some progress, so no call waits on the others to finish: half a millisecond.
+     */
+    static final long MIN_SEARCH_TIME = 500_000;
     private static final Map<UUID, VehicleSummonJob> jobs = new ConcurrentHashMap<>();
-    /**What the jobs see of each world with calls in it.**/
+    /**What the jobs see of each world.**/
     private static final Map<AWrapperWorld, WrapperSummonWorld> summonWorlds = new ConcurrentHashMap<>();
     /**Worlds ticked so far this server tick, and the search time left in it.**/
-    private static final Set<AWrapperWorld> worldsTicked = new HashSet<>();
-    private static long searchTimeLeft = SEARCH_TIME_PER_TICK;
+    private static final Set<ISummonWorld> worldsTicked = new HashSet<>();
+    private static long searchTimeLeft;
     /**Which call goes first each tick, rotating so none of them always gets what's left over.**/
     private static int firstJob;
 
@@ -108,20 +114,31 @@ public final class VehicleSummonManager {
 
     /**Called at the start of every server tick for each world.**/
     public static void tickWorld(AWrapperWorld world) {
+        tickCalls(getSummonWorld(world), SEARCH_TIME_PER_TICK);
+    }
+
+    /**Runs a tick of the world's calls, sharing out the search time each server tick has, in nanoseconds.**/
+    static void tickCalls(ISummonWorld world, long searchTimePerTick) {
         //Every world ticks once a server tick, so seeing one again means a new server tick has started.
         if (!worldsTicked.add(world)) {
             worldsTicked.clear();
             worldsTicked.add(world);
-            searchTimeLeft = SEARCH_TIME_PER_TICK;
             ++firstJob;
         }
+        if (worldsTicked.size() == 1) {
+            searchTimeLeft = searchTimePerTick;
+        }
 
-        //Share the search time left evenly between this world's calls.  Time one doesn't use goes to the rest.
+        //Share the search time left evenly between every call yet to tick this server tick, in this world and the
+        //worlds still to come, so the first world ticked doesn't take it all.  Time one doesn't use goes to the rest.
         List<VehicleSummonJob> worldJobs = new ArrayList<>();
-        ISummonWorld summonWorld = summonWorlds.get(world);
+        int callsLeft = 0;
         for (VehicleSummonJob job : jobs.values()) {
-            if (job.world == summonWorld) {
+            if (job.world == world) {
                 worldJobs.add(job);
+                ++callsLeft;
+            } else if (!worldsTicked.contains(job.world)) {
+                ++callsLeft;
             }
         }
         for (int i = 0; i < worldJobs.size(); ++i) {
@@ -129,7 +146,7 @@ public final class VehicleSummonManager {
             long startTime = System.nanoTime();
             boolean done;
             try {
-                done = job.tick(Math.max(0, searchTimeLeft / (worldJobs.size() - i)));
+                done = job.tick(getSearchTime(searchTimeLeft, callsLeft - i));
             } catch (RuntimeException e) {
                 //A bug in one call mustn't take the server tick down with it, or leave the vehicle driving with no one at the wheel.
                 InterfaceManager.coreInterface.logError("Vehicle summon failed, stopping it: " + e);
@@ -142,6 +159,16 @@ public final class VehicleSummonManager {
                 jobs.remove(job.vehicleID, job);
             }
         }
+    }
+
+    /**The search time the next call gets: an even share of what's left between the calls left, but never under {@link #MIN_SEARCH_TIME}.**/
+    static long getSearchTime(long timeLeft, int callsLeft) {
+        return Math.max(MIN_SEARCH_TIME, timeLeft / Math.max(1, callsLeft));
+    }
+
+    /**True if the vehicle is on a call.**/
+    static boolean isCalled(UUID vehicleID) {
+        return jobs.containsKey(vehicleID);
     }
 
     /**Called every vehicle tick, on both sides, just before the vehicle is moved.**/
@@ -173,15 +200,22 @@ public final class VehicleSummonManager {
     /**Called when a server world unloads.  Leaves any vehicles on their way safe, and saves where vehicles are.**/
     public static void onWorldUnload(AWrapperWorld world) {
         ISummonWorld summonWorld = summonWorlds.remove(world);
+        if (summonWorld != null) {
+            endCalls(summonWorld);
+        }
+        VehicleLocationTracker.onWorldUnload(world);
+    }
+
+    /**Ends every call in the world, leaving the vehicles safe, and forgets it.**/
+    static void endCalls(ISummonWorld world) {
         Iterator<VehicleSummonJob> iterator = jobs.values().iterator();
         while (iterator.hasNext()) {
             VehicleSummonJob job = iterator.next();
-            if (job.world == summonWorld) {
+            if (job.world == world) {
                 job.cancel();
                 iterator.remove();
             }
         }
-        VehicleLocationTracker.onWorldUnload(world);
         worldsTicked.remove(world);
     }
 }

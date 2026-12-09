@@ -1,6 +1,7 @@
 package minecrafttransportsimulator.systems.summoning;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -14,13 +15,17 @@ import minecrafttransportsimulator.systems.LanguageSystem;
 import minecrafttransportsimulator.systems.navigation.FakeTerrain;
 
 /**
- * Tests what {@link VehicleSummonManager} decides about calls, in a {@link FakeSummonWorld}: who is told when a call
- * is taken over.
+ * Tests what {@link VehicleSummonManager} decides about calls, in {@link FakeSummonWorld}s: who is told when a call
+ * is taken over, and how search time is shared between calls.
  *
  * @author HazedNapkin
  */
 public class VehicleSummonManagerTest {
+    /**Longest the calls here should take, in server ticks.**/
+    private static final int MAX_TICKS = 20 * 180;
+
     private FakeSummonWorld world;
+    private FakeSummonWorld otherWorld;
     private FakeSummonPlayer first;
     private FakeSummonPlayer second;
     private UUID vehicleID;
@@ -37,6 +42,10 @@ public class VehicleSummonManagerTest {
     public void tearDown() {
         //The manager's calls are shared by every test, so leave none behind.
         VehicleSummonManager.endCall(vehicleID, null);
+        VehicleSummonManager.endCalls(world);
+        if (otherWorld != null) {
+            VehicleSummonManager.endCalls(otherWorld);
+        }
     }
 
     @Test
@@ -68,5 +77,35 @@ public class VehicleSummonManagerTest {
         world.players.remove(first.id);
         VehicleSummonManager.startCall(world, second.id, vehicleID, "car");
         assertNull(first.lastMessage());
+    }
+
+    //-----SEARCH TIME-----
+
+    @Test
+    public void searchTimeIsSharedEvenlyButNeverBelowTheMinimum() {
+        assertEquals(5_000_000, VehicleSummonManager.getSearchTime(10_000_000, 2));
+        assertEquals(10_000_000, VehicleSummonManager.getSearchTime(10_000_000, 0));
+        assertEquals(VehicleSummonManager.MIN_SEARCH_TIME, VehicleSummonManager.getSearchTime(100_000, 4));
+        assertEquals(VehicleSummonManager.MIN_SEARCH_TIME, VehicleSummonManager.getSearchTime(-3_000_000, 1));
+    }
+
+    @Test
+    public void callsInEveryWorldGetPlannedWithNoTimeToShare() {
+        //With no search time at all, only the minimum each call gets can plan them.
+        otherWorld = new FakeSummonWorld(FakeTerrain.flat(150));
+        FakeSummonPlayer otherPlayer = otherWorld.addPlayer(0.5, 0, 0.5);
+        UUID otherVehicleID = otherWorld.addVehicle(SummonScenarios.vehicle("car"), 100.5, 0.5, 0).phoneID;
+        VehicleSummonManager.startCall(world, first.id, vehicleID, "car");
+        VehicleSummonManager.startCall(otherWorld, otherPlayer.id, otherVehicleID, "car");
+        for (int i = 0; i < MAX_TICKS && (VehicleSummonManager.isCalled(vehicleID) || VehicleSummonManager.isCalled(otherVehicleID)); ++i) {
+            VehicleSummonManager.tickCalls(world, 0);
+            world.tick();
+            VehicleSummonManager.tickCalls(otherWorld, 0);
+            otherWorld.tick();
+        }
+        assertFalse("first world's call finished", VehicleSummonManager.isCalled(vehicleID));
+        assertFalse("other world's call finished", VehicleSummonManager.isCalled(otherVehicleID));
+        assertEquals(LanguageSystem.INTERACT_PHONE_ARRIVED.key, first.lastMessage().key);
+        assertEquals(LanguageSystem.INTERACT_PHONE_ARRIVED.key, otherPlayer.lastMessage().key);
     }
 }

@@ -111,6 +111,14 @@ final class VehicleSummonJob {
      * at most moves a block or so meanwhile, well inside the lookahead's margin.
      */
     static final int OBSTACLE_CHECK_INTERVAL = 5;
+    /**
+     * Which tick of their intervals the drive's checks fall on: what's in the way on the first tick of the drive and
+     * every 5 after, whether the caller has moved halfway through each half second, and the route ahead on the last
+     * tick of each second, so no two of them fall on the same tick.
+     */
+    private static final int OBSTACLE_CHECK_TICK = 1;
+    private static final int FOLLOW_CHECK_TICK = 5;
+    private static final int RECHECK_TICK = 0;
     /**How near anything other than the caller the vehicle may come across the ground, in blocks, before it gives way.**/
     private static final double OBSTACLE_MARGIN = 0.25;
     /**
@@ -153,6 +161,8 @@ final class VehicleSummonJob {
     static final double FOLLOW_MIN_LEFT = 8;
     /**How far short of where the plan sets off from the vehicle must still be to join it on, in blocks.**/
     private static final double FOLLOW_MIN_JOIN = 1;
+    /**How far from the player a vehicle pulls up unless its summonArrivalGap says otherwise, in blocks.**/
+    private static final double DEFAULT_ARRIVAL_GAP = new ArrivalPlanner.Settings().gap;
     private static final int LANDING_RADIUS = 20;
     /**
      * Longest an aircraft may spend flying in before it's put on the ground in front of the player instead, in ticks.
@@ -1140,7 +1150,7 @@ final class VehicleSummonJob {
             applyControls(driver.stopWithin(command, speed, vehicle.isGoingInReverse(), stopDistance));
             //Waiting for them isn't being stuck, and the time it takes isn't the drive's.
             directionChangeTick = phaseTicks;
-            lastProgressPosition = position.copy();
+            lastProgressPosition.set(position);
             ++driveTimeout;
             return checkProgress(player, position);
         }
@@ -1153,7 +1163,7 @@ final class VehicleSummonJob {
         }
         if (command.changedDirection) {
             directionChangeTick = phaseTicks;
-            lastProgressPosition = position.copy();
+            lastProgressPosition.set(position);
         }
         if (command.pivot) {
             return pivot(player, position, controls);
@@ -1197,7 +1207,7 @@ final class VehicleSummonJob {
     private boolean checkProgress(ISummonPlayer player, Point3D position) {
         if (phaseTicks % STUCK_CHECK_INTERVAL == 0) {
             boolean stuck = phaseTicks - directionChangeTick >= STUCK_CHECK_INTERVAL && lastProgressPosition.isDistanceToCloserThan(position, 1.5);
-            lastProgressPosition = position.copy();
+            lastProgressPosition.set(position);
             if (stuck || phaseTicks > driveTimeout) {
                 return onStuck(player);
             }
@@ -1211,10 +1221,10 @@ final class VehicleSummonJob {
      * along the route, so it keeps driving meanwhile: see {@link #stepFollow}.  Only so many plans, so far apart.
      */
     private void startFollowIfMoved(ISummonPlayer player, PathTracker.Command command, double speed) {
-        if (followPlanner != null || phaseTicks % FOLLOW_CHECK_INTERVAL != 0 || follows >= MAX_FOLLOWS || command.reverse || (follows > 0 && world.getTime() - lastFollowTime < FOLLOW_MIN_INTERVAL)) {
+        if (followPlanner != null || phaseTicks % FOLLOW_CHECK_INTERVAL != FOLLOW_CHECK_TICK || follows >= MAX_FOLLOWS || command.reverse || (follows > 0 && world.getTime() - lastFollowTime < FOLLOW_MIN_INTERVAL)) {
             return;
         }
-        double gap = vehicle.getArrivalGap() > 0 ? vehicle.getArrivalGap() : new ArrivalPlanner.Settings().gap;
+        double gap = vehicle.getArrivalGap() > 0 ? vehicle.getArrivalGap() : DEFAULT_ARRIVAL_GAP;
         if (horizontalDistance(player.getPosition(), planCenter) < Math.max(FOLLOW_MIN_MOVE, gap)) {
             return;
         }
@@ -1250,7 +1260,7 @@ final class VehicleSummonJob {
      * at the world, at most {@link #MAX_RECHECK_POSES} poses of the route.
      */
     private void recheckRoute(ISummonPlayer player, PathTracker.Command command, double speed) {
-        if (phaseTicks % RECHECK_INTERVAL != 0 || command.pivot) {
+        if (phaseTicks % RECHECK_INTERVAL != RECHECK_TICK || command.pivot) {
             return;
         }
         ++rechecks;
@@ -1353,7 +1363,7 @@ final class VehicleSummonJob {
         double lookahead = 0;
         if (!command.pivot) {
             lookahead = giveWayToOthers.getLookahead(driver.getStoppingDistance(speed));
-            if (phaseTicks % OBSTACLE_CHECK_INTERVAL == 0) {
+            if (phaseTicks % OBSTACLE_CHECK_INTERVAL == OBSTACLE_CHECK_TICK) {
                 findObstacles(player, command.along, lookahead + speed * OBSTACLE_CHECK_INTERVAL * DriveControls.TICK);
             }
             for (double[] box : obstacles) {
@@ -1402,7 +1412,7 @@ final class VehicleSummonJob {
             return;
         }
         if (command != null) {
-            double gap = vehicle.getArrivalGap() > 0 ? vehicle.getArrivalGap() : new ArrivalPlanner.Settings().gap;
+            double gap = vehicle.getArrivalGap() > 0 ? vehicle.getArrivalGap() : DEFAULT_ARRIVAL_GAP;
             player.debugMessage(driveReport.getStop(reason, command, vehicle, shape, player.getPosition(), vehicle.getArrivalAngle(), gap, speed));
         } else {
             player.debugMessage("Summon stopped: " + reason);

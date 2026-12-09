@@ -222,6 +222,8 @@ The scorecard has new `stop/<name>/again` rows, each stop placed a second time w
 
 After Phases 3 and 4, re-read `drive()` and confirm nothing new runs every tick that could run every few ticks, and that `controlsSent` on the scorecard has not grown.
 
+**Done (2026-12-10).** Every tick the drive does only arithmetic over the route ahead: tracking, the caller check and checking the things last found in the way against the route (`GiveWay.findBlocked`, a few dozen poses each), and the controls. What asks the world or plans runs every few ticks: the lookup of what's in the way every 5, the check for the caller having moved every 10 (a plan to follow them runs in the call's search time), and the route recheck every 20. Fixed: those three fell on the same tick every second, and now fall on different ticks; a `Point3D` was allocated every tick while waiting for something in the way, and an `ArrivalPlanner.Settings` every caller check, and neither is now. Control changes still go through the same steps and the vehicle's own only-if-changed check; `controlsSent` on every existing scorecard row is unchanged since before Phase 3 (the total rose only by the new `follow` and `again` rows).
+
 ---
 
 ## Phase 6: Terrain and vehicle coverage

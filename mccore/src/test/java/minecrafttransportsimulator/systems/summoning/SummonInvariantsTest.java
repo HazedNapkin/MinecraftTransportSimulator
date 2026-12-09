@@ -97,6 +97,7 @@ public class SummonInvariantsTest {
         List<Route.Pose> poses = route.poses;
         String name = each.name();
         PoseChecker checker = new PoseChecker(new TerrainMap(each.place.terrain), each.vehicle.shape);
+        checker.setMaxUp(each.vehicle.kinematics.getMaxUp());
         ArrivalPlanner gaps = new ArrivalPlanner(new PoseChecker(new TerrainMap(each.place.terrain), each.vehicle.shape), new ArrivalPlanner.Settings(), each.place.player, 0);
         double maxCurvature = 1 / plan.settings.turnRadius;
 

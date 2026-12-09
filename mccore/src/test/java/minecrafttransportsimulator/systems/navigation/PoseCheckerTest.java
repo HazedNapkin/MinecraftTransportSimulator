@@ -18,6 +18,19 @@ public class PoseCheckerTest {
     }
 
     @Test
+    public void onlyAVehicleThatClimbsHasAWheelUpOnAStep() {
+        //A step a block high under the car's front left wheel, and nothing else in the way.
+        FakeTerrain terrain = FakeTerrain.flat(30).fill(1, 0, 1, 1, 0, 2);
+        PoseChecker checker = checker(terrain);
+        assertTrue(checker.canDrive(0.5, 0, 0.5, 0));
+        checker.setMaxUp(0);
+        assertFalse(checker.canDrive(0.5, 0, 0.5, 0));
+        assertTrue(checker.canDrive(-5.5, 0, 0.5, 0));
+        checker.setMaxUp(1);
+        assertTrue(checker.canDrive(0.5, 0, 0.5, 0));
+    }
+
+    @Test
     public void landsAsItWouldLikeOnOpenGround() {
         double[] yaw = checker(FakeTerrain.flat(30)).findLandingYaw(0.5, 0, 0.5, 30, 0, FROM_Y);
         assertEquals(30, yaw[0], 1e-9);

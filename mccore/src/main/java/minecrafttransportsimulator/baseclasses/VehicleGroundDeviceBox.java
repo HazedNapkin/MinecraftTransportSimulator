@@ -160,6 +160,20 @@ public class VehicleGroundDeviceBox {
     }
 
     /**
+     * Returns the highest step this box can climb, in blocks, or 0 if it has no ground devices.  When it runs into
+     * something, {@link #updateCollisionStatuses} tries lifting it clear by up to its devices' climb height plus its own
+     * half-height, and if that isn't clear, it's blocked.
+     */
+    public double getMaxStepHeight() {
+        return groundDevices.isEmpty() ? 0 : climbHeight + solidBox.heightRadius;
+    }
+
+    /**Returns true if any ground devices are in this box.**/
+    public boolean hasGroundDevices() {
+        return !groundDevices.isEmpty();
+    }
+
+    /**
      * Updates this boxes' bounds to match the included members.  This should only be done when we
      * change members, or if a member has changed position/size in the local sphere.
      */

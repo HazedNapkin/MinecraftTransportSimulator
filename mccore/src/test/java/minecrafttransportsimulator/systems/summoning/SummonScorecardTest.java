@@ -197,7 +197,9 @@ public class SummonScorecardTest {
     static List<Stop> getStops() {
         List<Stop> stops = new ArrayList<>();
         for (SummonScenarios.Vehicle vehicle : SummonScenarios.vehicles()) {
-            stops.add(new Stop(vehicle.name, vehicle.kinematics, vehicle.dynamics));
+            if (!vehicle.onlyWhereNamed) {
+                stops.add(new Stop(vehicle.name, vehicle.kinematics, vehicle.dynamics));
+            }
         }
         SummonScenarios.Vehicle car = SummonScenarios.vehicle("car");
         stops.add(new Stop("weakbrakes", car.kinematics, car.dynamics.copy().brakes(1.5)));

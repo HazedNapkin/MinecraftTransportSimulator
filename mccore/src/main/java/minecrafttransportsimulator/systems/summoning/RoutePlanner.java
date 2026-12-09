@@ -103,6 +103,9 @@ final class RoutePlanner {
         this.player = player.copy();
         this.lookYaw = lookYaw;
         this.fieldRadius = getMaxLength() + FIELD_MARGIN;
+        //Never plan a climb the vehicle can't make, whatever it was set up with.
+        settings.maxUp = Math.min(settings.maxUp, kinematics.getMaxUp());
+        checker.setMaxUp(settings.maxUp);
         settings.arrival.turnRadius = settings.turnRadius;
         settings.arrival.maxUp = settings.maxUp;
         settings.arrival.maxDown = settings.maxDown;

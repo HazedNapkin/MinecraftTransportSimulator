@@ -33,14 +33,22 @@ final class SummonScenarios {
         final VehicleShape shape;
         final VehicleKinematics kinematics;
         final SimVehicle.Spec dynamics;
+        /**True if it's only summoned at places that name it, as it's there to show one thing.**/
+        final boolean onlyWhereNamed;
 
         /**
          * A box of a vehicle, length by width by height, its middle centerZ ahead of its origin, with a wheel near each
-         * corner, wheelbase apart, that steers with the wheelbase.
+         * corner, wheelbase apart, that steers with the wheelbase and climbs a block.
          */
         Vehicle(String name, double length, double width, double height, double centerZ, double wheelbase, SimVehicle.Spec dynamics) {
+            this(name, length, width, height, centerZ, wheelbase, dynamics, VehicleKinematics.MAX_PLANNED_UP, false);
+        }
+
+        /**Like the other, but climbing maxUp blocks, and summoned everywhere or only at places that name it.**/
+        Vehicle(String name, double length, double width, double height, double centerZ, double wheelbase, SimVehicle.Spec dynamics, int maxUp, boolean onlyWhereNamed) {
             this.name = name;
             this.dynamics = dynamics;
+            this.onlyWhereNamed = onlyWhereNamed;
             double radius = width / 2;
             int boxes = Math.max(1, (int) Math.ceil(length / width));
             List<double[]> raw = new ArrayList<>();
@@ -51,7 +59,7 @@ final class SummonScenarios {
             double wheelX = Math.max(0.1, width / 2 - 0.25);
             List<double[]> wheels = Arrays.asList(new double[] { wheelX, 0.3, centerZ + wheelbase / 2, 0.25, 0.3 }, new double[] { -wheelX, 0.3, centerZ + wheelbase / 2, 0.25, 0.3 }, new double[] { wheelX, 0.3, centerZ - wheelbase / 2, 0.25, 0.3 }, new double[] { -wheelX, 0.3, centerZ - wheelbase / 2, 0.25, 0.3 });
             this.shape = VehicleShape.of(raw, wheels);
-            this.kinematics = new VehicleKinematics(wheelbase, 0.35, 0, false);
+            this.kinematics = new VehicleKinematics(wheelbase, 0.35, 0, false, maxUp);
         }
     }
 
@@ -67,7 +75,9 @@ final class SummonScenarios {
                 new Vehicle("bike", 2, 0.8, 1.4, 0, 1.4, new SimVehicle.Spec().power(5).brakes(8).lag(0.1).drag(0.4)),
                 //Tracked vehicles skid steer, which MTS treats as a wheelbase of 1.
                 new Vehicle("tank", 6, 3.2, 2.4, 0, 1, new SimVehicle.Spec().power(2.2).brakes(4.5).lag(0.4).drag(0.5)),
-                new Vehicle("truck", 7, 2.4, 3, 2.1, 4.2, new SimVehicle.Spec().power(1.4).brakes(4).lag(0.5).drag(0.2)));
+                new Vehicle("truck", 7, 2.4, 3, 2.1, 4.2, new SimVehicle.Spec().power(1.4).brakes(4).lag(0.5).drag(0.2)),
+                //A car whose wheels can't climb a block, only summoned where a place names it.
+                new Vehicle("lowcar", 4.2, 1.9, 1.5, 0, 2.6, new SimVehicle.Spec().power(3.5).brakes(7).lag(0.15).drag(0.3), 0, true));
     }
 
     static Vehicle vehicle(String name) {
@@ -103,6 +113,11 @@ final class SummonScenarios {
         /**Makes the vehicle set off from where it is, for only the vehicles named.**/
         Place from(Route.Pose start, String... only) {
             this.start = start;
+            return only(only);
+        }
+
+        /**Summons only the vehicles named here.**/
+        Place only(String... only) {
             this.only = Arrays.asList(only);
             return this;
         }
@@ -114,7 +129,7 @@ final class SummonScenarios {
         }
 
         boolean summons(Vehicle vehicle) {
-            return only == null || only.contains(vehicle.name);
+            return only == null ? !vehicle.onlyWhereNamed : only.contains(vehicle.name);
         }
     }
 
@@ -162,6 +177,9 @@ final class SummonScenarios {
 
         //The player on an island, with a bridge of bottom slabs with nothing under it the only way over.
         places.add(new Place("slabbridge", slabBridge(), 0, false));
+
+        //A kerb a block high 12 out all round the player, with one gap on the +X side, for a car that climbs it and one that can't.
+        places.add(new Place("kerbyard", FakeTerrain.flat(80).fill(-12, 0, -12, 12, 0, -12).fill(-12, 0, 12, 12, 0, 12).fill(-12, 0, -12, -12, 0, 12).fill(12, 0, -12, 12, 0, -4).fill(12, 0, 4, 12, 0, 12), 0, true).only("car", "lowcar"));
 
         //Vehicles already nearby: in the open, nosed into an alley, in a street too narrow to turn round in, and out in
         //the open coming to a player at the end of a short passage.

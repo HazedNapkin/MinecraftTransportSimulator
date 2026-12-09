@@ -47,6 +47,8 @@ public final class PoseChecker {
      */
     private final Columns footprint = new Columns();
     private final Columns supports = new Columns();
+    /**True if the vehicle climbs a block, so driving lets a wheel up onto a step and the body pitch up onto it.**/
+    private boolean climbsSteps = true;
 
     public PoseChecker(TerrainMap terrain, VehicleShape shape) {
         this.terrain = terrain;
@@ -65,6 +67,17 @@ public final class PoseChecker {
             }
         }
         drivableColumns.clear();
+    }
+
+    /**
+     * Sets how many whole blocks the vehicle climbs (see {@link VehicleKinematics#getMaxUp()}).  One that climbs none
+     * can't have a wheel up on a step a block high while driving, nor pitch up onto one.  Set it before checking poses.
+     */
+    public void setMaxUp(int maxUp) {
+        if (climbsSteps != maxUp > 0) {
+            climbsSteps = maxUp > 0;
+            drivableColumns.clear();
+        }
     }
 
     /**Returns true if the vehicle can be placed with its origin over x,z, its wheels on the ground at height y, facing the yaw.**/
@@ -90,7 +103,8 @@ public final class PoseChecker {
     /**
      * Returns true if the vehicle can drive with its origin over x,z, its wheels at height y, facing the yaw.
      * Parts of it may hang over terrain up to {@link TerrainMap#STEP_CLEARANCE} high, or over a step it can
-     * pitch up onto, and each wheel may be on the ground, on a step, or in a dip it rolls through.
+     * pitch up onto, and each wheel may be on the ground, on a step, or in a dip it rolls through.  Steps are only for
+     * a vehicle that climbs them (see {@link #setMaxUp}).
      */
     public boolean canDrive(double x, int y, double z, double yaw) {
         return canDrive(x, y, z, yaw, 0);
@@ -114,7 +128,7 @@ public final class PoseChecker {
         for (int i = 0; i < supports.count; ++i) {
             int supportX = supports.x[i];
             int supportZ = supports.z[i];
-            if (!terrain.isGround(supportX, y, supportZ) && !terrain.isGround(supportX, y + 1, supportZ) && !terrain.isGround(supportX, y - 1, supportZ)) {
+            if (!terrain.isGround(supportX, y, supportZ) && !(climbsSteps && terrain.isGround(supportX, y + 1, supportZ)) && !terrain.isGround(supportX, y - 1, supportZ)) {
                 return false;
             }
         }
@@ -201,7 +215,7 @@ public final class PoseChecker {
         long key = TerrainMap.blockKey(x, y, z);
         int drivable = drivableColumns.get(key, rangeKey, UNKNOWN);
         if (drivable == UNKNOWN) {
-            drivable = !isBlocked(x, z, y) && (terrain.isClear(x, y, z, low, high) || (terrain.isSolid(x, y, z) && terrain.isClear(x, y + 1, z, low, high))) ? 1 : 0;
+            drivable = !isBlocked(x, z, y) && (terrain.isClear(x, y, z, low, high) || (climbsSteps && terrain.isSolid(x, y, z) && terrain.isClear(x, y + 1, z, low, high))) ? 1 : 0;
             drivableColumns.put(key, rangeKey, drivable);
         }
         return drivable == 1;

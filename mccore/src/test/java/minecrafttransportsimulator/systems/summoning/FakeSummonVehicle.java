@@ -9,6 +9,7 @@ import minecrafttransportsimulator.baseclasses.RotationMatrix;
 import minecrafttransportsimulator.systems.navigation.DriveControls;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
 import minecrafttransportsimulator.systems.navigation.ITerrainQuery;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 
@@ -502,6 +503,6 @@ final class FakeSummonVehicle implements ISummonVehicle {
     }
 
     @Override
-    public void sendDebugMarkers(List<VehicleSummonDebug.Marker> markers) {
+    public void sendDebugMarkers(List<VehicleDebugMarkers.Marker> markers) {
     }
 }

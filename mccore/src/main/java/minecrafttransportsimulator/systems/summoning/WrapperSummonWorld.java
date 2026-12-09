@@ -133,7 +133,12 @@ final class WrapperSummonWorld implements ISummonWorld {
 
     @Override
     public boolean isDebugEnabled() {
-        return VehicleSummonDebug.isEnabled();
+        return isDebugOn();
+    }
+
+    /**True if the summonDebug config is on, which is what decides whether calls show their plans.**/
+    static boolean isDebugOn() {
+        return ConfigSystem.settings.general.summonDebug.value;
     }
 
     @Override

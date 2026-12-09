@@ -14,6 +14,7 @@ import minecrafttransportsimulator.mcinterface.IWrapperNBT;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
 import minecrafttransportsimulator.systems.ConfigSystem;
 import minecrafttransportsimulator.systems.navigation.FlightAutopilot;
+import minecrafttransportsimulator.systems.navigation.VehicleDebugMarkers;
 import minecrafttransportsimulator.systems.navigation.VehicleShape;
 import minecrafttransportsimulator.systems.navigation.WrapperDrivenVehicle;
 
@@ -225,7 +226,9 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
     }
 
     @Override
-    public void sendDebugMarkers(List<VehicleSummonDebug.Marker> markers) {
-        VehicleSummonDebug.send(vehicle, markers);
+    public void sendDebugMarkers(List<VehicleDebugMarkers.Marker> markers) {
+        if (WrapperSummonWorld.isDebugOn()) {
+            VehicleDebugMarkers.send(vehicle, markers);
+        }
     }
 }

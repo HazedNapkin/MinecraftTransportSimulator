@@ -1,4 +1,4 @@
-package minecrafttransportsimulator.systems.summoning;
+package minecrafttransportsimulator.systems.navigation;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -12,36 +12,37 @@ import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.baseclasses.TransformationMatrix;
 import minecrafttransportsimulator.entities.instances.EntityVehicleF_Physics;
 import minecrafttransportsimulator.mcinterface.InterfaceManager;
-import minecrafttransportsimulator.packets.instances.PacketVehicleSummonDebug;
-import minecrafttransportsimulator.systems.ConfigSystem;
+import minecrafttransportsimulator.packets.instances.PacketVehicleDebugMarkerChange;
 
 /**
- * Shows what summon planning decided, for tuning it.  When the summonDebug config is on, the server sends each
- * vehicle's plan to clients as markers, and they draw them as small boxes along with the vehicle's hitboxes (F3+B).
- * A vehicle's markers stay until its next plan replaces them.
+ * Shows points in the world on a vehicle, for debugging whatever planned them, like a route it means to drive.  The
+ * server sends a vehicle's markers to clients, and they draw them as small boxes along with the vehicle's hitboxes
+ * (F3+B).  A vehicle's markers stay until the next ones sent for it replace them.
+ * <p>
+ * This always sends: whatever uses it decides whether debugging is on, as summoning does with its summonDebug config.
  *
  * @author HazedNapkin
  */
-public final class VehicleSummonDebug {
+public final class VehicleDebugMarkers {
     /**Most markers sent at once, so a huge plan can't make a huge packet.**/
     public static final int MAX_MARKERS = 2048;
     private static final double MARKER_RADIUS = 0.15;
 
-    /**What a marker shows, which sets its color.**/
+    /**What a marker shows, which sets its color.  Sent by ordinal, so add new kinds at the end.**/
     public enum Kind {
         /**A point on the route.**/
         PATH(ColorRGB.GREEN),
-        /**Where the vehicle pulls up.**/
+        /**Where the route ends.**/
         GOAL(ColorRGB.BLUE),
-        /**Where it was placed to drive in from.**/
-        SPAWN(ColorRGB.YELLOW),
+        /**Where the route starts.**/
+        START(ColorRGB.YELLOW),
         /**A spot that was considered.**/
         CANDIDATE(ColorRGB.ORANGE),
-        /**A place the planner aimed to set off from.**/
+        /**A place the planner aimed for.**/
         TARGET(ColorRGB.CYAN),
         /**A spot that was ruled out.**/
         REJECTED(ColorRGB.RED),
-        /**The outline of the shape planning thinks the vehicle has, where it pulls up.**/
+        /**The outline of the shape planning thinks the vehicle has.**/
         SHAPE(ColorRGB.MAGENTA);
 
         final ColorRGB color;
@@ -54,23 +55,16 @@ public final class VehicleSummonDebug {
     /**Markers each vehicle is showing on this client.**/
     private static final Map<EntityVehicleF_Physics, List<Marker>> shown = new WeakHashMap<>();
 
-    private VehicleSummonDebug() {
+    private VehicleDebugMarkers() {
     }
 
-    /**True if plans should be sent to clients.**/
-    static boolean isEnabled() {
-        return ConfigSystem.settings.general.summonDebug.value;
-    }
-
-    /**Sends the markers to every client, replacing the vehicle's old ones, if debugging is on.  Server only.**/
-    static void send(EntityVehicleF_Physics vehicle, List<Marker> markers) {
-        if (isEnabled()) {
-            InterfaceManager.packetInterface.sendToAllClients(new PacketVehicleSummonDebug(vehicle, markers.size() > MAX_MARKERS ? markers.subList(0, MAX_MARKERS) : markers));
-        }
+    /**Sends the markers to every client, replacing the vehicle's old ones.  Server only.**/
+    public static void send(EntityVehicleF_Physics vehicle, List<Marker> markers) {
+        InterfaceManager.packetInterface.sendToAllClients(new PacketVehicleDebugMarkerChange(vehicle, markers.size() > MAX_MARKERS ? markers.subList(0, MAX_MARKERS) : markers));
     }
 
     /**Makes markers of the kind at each of the points.**/
-    static List<Marker> markers(List<Point3D> points, Kind kind) {
+    public static List<Marker> markers(List<Point3D> points, Kind kind) {
         List<Marker> markers = new ArrayList<>();
         for (Point3D point : points) {
             markers.add(new Marker(point, kind));

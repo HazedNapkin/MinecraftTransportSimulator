@@ -23,56 +23,69 @@ When goals conflict, the earlier one wins. A cheaper search that sometimes fails
 
 The code is in two packages under `mccore/src/main/java/minecrafttransportsimulator/systems/`, with tests in the same packages under `mccore/src/test/java/`:
 
-- **`navigation/`** is general vehicle route planning, driving and flying: the terrain, the vehicle's shape and steering, the route search, the autopilot that drives a route, and the one that flies an aircraft to a point. It knows nothing about phones, players or summoning, so anything else that needs a vehicle to drive itself somewhere (AI traffic, a tow truck, a parking command) can use it. It must never import from `summoning`.
+- **`navigation/`** is general vehicle route planning, driving and flying: the terrain, the vehicle's shape and steering, the route search, the autopilot that drives a route, the one that flies an aircraft to a point, what a vehicle tows, finding the water's edge, and giving way to things in the road. It knows nothing about phones, players or summoning, so anything else that needs a vehicle to drive itself somewhere (AI traffic, a tow truck, a parking command) can use it. It must never import from `summoning`.
 - **`summoning/`** is the phone feature: what a call is, where the vehicle should pull up and set off from, and the job that runs one call using `navigation`.
 
 | Stage | Package | Class | Role |
 |---|---|---|---|
-| Entry | summoning | `VehiclePhone`, `VehicleSummonManager` | Phone entries and permission checks. The manager owns one job per vehicle, ticks them each server tick and shares out the search time (10 ms a tick across all calls). |
-| Job | summoning | `VehicleSummonJob` | The state machine for one call: locate, plan, teleport, drive, fly, land, fall back. It reaches the vehicle, world and player only through the interfaces below. |
-| Seams | navigation | `IDrivenVehicle`, `WrapperDrivenVehicle` | What anything that drives a ground vehicle needs of it (position, speed, controls, gears), and the real MTS vehicle behind that. |
-| Seams | summoning | `ISummonVehicle`, `ISummonWorld`, `ISummonPlayer`, `WrapperSummon*` | What the job needs besides: readiness, pack fields, teleporting, flight, chunk loading, messages. The `WrapperSummon*` classes are the only ones that touch the real vehicle, world and player. |
-| Finding it | summoning | `VehicleLocationTracker` | Last saved position of every vehicle per world, so an unloaded one can be found and its chunk loaded. |
-| World | navigation | `ITerrainQuery`, `TerrainMap` | The only way planning asks about blocks. `TerrainMap` caches answers for one plan. |
-| Vehicle | navigation | `VehicleShape`, `VehicleKinematics`, `PoseChecker` | The space the vehicle takes up, how it steers (copied from MTS's own steering maths), and whether it fits at a pose. |
-| Planning | summoning | `RoutePlanner` | Runs the stages below a time slice at a time. |
-| 1 | summoning | `ArrivalPlanner` | Where it pulls up: exact `RouteGoal`s beside the player, each with a straight run-in. |
+| Entry | summoning | `VehiclePhone`, `VehicleSummonManager` | Phone entries, permission checks, and the phones' location tracker (`VehiclePhone.LOCATIONS`). The manager owns one job per vehicle, checks the `summonEnabled` switch and `summonCooldown`, ticks the jobs each server tick and shares out the search time (`summonSearchTime`, 10 ms a tick by default) evenly across every call in every world, never less than 0.5 ms a call. |
+| Job | summoning | `VehicleSummonJob` | The state machine for one call: locate, plan, teleport, hitch a trailer again, drive (following the caller, giving way, rechecking the route ahead), plan a flight, fly, land, fall back. It reaches the vehicle, world and player only through the interfaces below. |
+| Seams | navigation | `IDrivenVehicle`, `WrapperDrivenVehicle` | What anything that drives a ground vehicle needs of it (position, speed, controls, gears, its kind and the medium it moves on), and the real MTS vehicle behind that. |
+| Seams | summoning | `ISummonVehicle`, `ISummonWorld`, `ISummonPlayer`, `WrapperSummon*` | What the job needs besides: readiness, pack fields, teleporting (with a trailer too), what it tows, flight, chunk loading, players and obstacles nearby, other dimensions, the call range, messages. The `WrapperSummon*` classes are the only ones that touch the real vehicle, world and player. |
+| Finding it | navigation | `VehicleLocationTracker` | Last saved position of every vehicle per world, keyed by whatever ID its owner chooses, so an unloaded one can be found and its chunk loaded. Phones keep theirs in `VehiclePhone.LOCATIONS`, keyed by phone ID. |
+| World | navigation | `ITerrainQuery`, `TerrainMap`, `Medium` | The only way planning asks about blocks. `TerrainMap` caches answers for one plan, for a vehicle that moves on land, water or both. |
+| Vehicle | navigation | `VehicleShape`, `VehicleKinematics`, `PoseChecker`, `Trailer` | The space the vehicle takes up (alone, or with its trailer lined up behind), how it steers (copied from MTS's own steering maths) and climbs, whether it fits at a pose, and how a trailer follows it as MTS tows it. |
+| Planning | summoning | `RoutePlanner` | Runs the stages below a time slice at a time, and with a trailer, checks the route by following it. |
+| 1 | summoning | `ArrivalPlanner`, `ArrivalSearch` | Where it pulls up: exact `RouteGoal`s beside the player, each with a straight run-in. `ArrivalSearch` does that round the player, or for a boat round the nearest shores. |
+| 1a | navigation | `ShoreFinder` | For a boat: walks out from the player to the nearest banks beside open water. |
 | 2 | navigation | `FlowField` | Flood out from the goals: drive distance from every nearby cell. Guides the search. |
 | 3 | summoning | `SpawnSelector` | Hidden places about the summon distance out to set off from, and what each costs as a start. |
 | 4 | navigation | `HybridSearch`, `AnalyticPaths` | Hybrid A* forward from the starts to the goals, joining the run-in exactly with Dubins or Reeds-Shepp curves. Reversing and turning on the spot only when they save a lot. |
 | 5 | navigation | `PathSmoother`, `Route`, `RouteGoal` | Eases the steering between arcs, re-checking fit. The route is poses half a block apart, each with its curvature. |
-| Driving | navigation | `SpeedProfile`, `PathTracker`, `DriveControls` | Speeds along the route, steering and target speed each tick, and what that means for pedals and gears. `DriveControls` learns the vehicle's brakes and coasting as it goes. |
+| Driving | navigation | `SpeedProfile`, `PathTracker`, `DriveControls`, `DriveMemory`, `GiveWay` | Speeds along the route, steering and target speed each tick, and what that means for pedals and gears. `DriveControls` learns the vehicle's brakes and coasting as it goes, and `DriveMemory` remembers that per kind of vehicle for the next drive. `GiveWay` stops for anything in the road ahead and waits. |
 | Flying | navigation | `FlightAutopilot`, `FlightCorridor` | Moves an aircraft to a target, on both sides, from synced variables; and works out, a slice at a time, how high to fly to clear everything on the way. |
-| Debug | summoning | `VehicleSummonDebug`, `SummonPlanReport`, `SummonDriveReport` | Markers and chat reports when the `summonDebug` config is on. |
+| Debug | navigation, summoning | `VehicleDebugMarkers`, `SummonPlanReport`, `SummonDriveReport` | Markers drawn on a vehicle (general, in `navigation`), and chat reports, when the `summonDebug` config is on. |
 
-Small helpers that are not about vehicles at all go in `baseclasses`, next to what they work on: `RotationMatrix.clampAngle` wraps a heading difference to -180..180 for every class here.
+Small helpers that are not about vehicles at all go in `baseclasses`, next to what they work on: `RotationMatrix.clampAngle` wraps a heading difference to -180..180 for every class here. `LongIntMap`, `LongPairIntMap` and `LongObjectMap` are primitive open-addressing maps that planning caches use so nothing is boxed.
 
-Wiring outside the packages: `EntityManager` calls `VehicleSummonManager.tickWorld` and `onWorldUnload`; `AEntityVehicleD_Moving` calls `onVehicleTick` and the location tracker; `PacketVehiclePhoneAction` and `GUIVehiclePhone` are the phone screen; `JSONVehicle` holds the pack fields (`summonFlyIn`, `summonDistance`, `summonArrivalAngle`, `summonSpeed`, `summonArrivalGap`); chat messages are `INTERACT_PHONE_*` in `LanguageSystem`. Each of the six `mcinterface*` projects has its own `WrapperWorld` implementing `keepChunkLoaded`, `chunkLoaded` and `getBlockSurfaceFlags`, so a change to `AWrapperWorld` must be made in all six.
+Wiring outside the packages:
+
+- `EntityManager` calls `VehicleSummonManager.tickWorld` and `onWorldUnload`.
+- `AEntityVehicleD_Moving` calls `VehicleSummonManager.onVehicleTick`, and `VehiclePhone.onVehicleSave` from `save`.
+- `ItemItem.packVehicle` calls `VehiclePhone.onVehiclePacked`.
+- `EntityVehicleF_Physics` calls `VehicleDebugMarkers.render`, and `PacketVehicleDebugMarkerChange` sends the markers.
+- `AEntityG_Towable.isLinkingSavedConnections` says when a loaded vehicle has rejoined its trailer.
+- `VehicleGroundDeviceCollection.getMaxStepHeight` (from `VehicleGroundDeviceBox`) says how high it climbs.
+- `PacketVehiclePhoneAction` and `GUIVehiclePhone` are the phone screen.
+- `JSONVehicle` holds the pack fields (`summonFlyIn`, `summonDistance`, `summonArrivalAngle`, `summonSpeed`, `summonArrivalGap`).
+- `JSONConfigSettings` holds `summonDebug`, `summonEnabled`, `summonSearchTime`, `summonCooldown` and `summonMaxDistance`.
+- Chat messages are `INTERACT_PHONE_*` in `LanguageSystem`. Those added since the first version are `BLOCKED`, `NOROOMABOVE`, `FLIGHTSTOPPED`, `OTHERCALLER`, `DISABLED`, `COOLDOWN`, `TOOFAR`, `OTHERDIMENSION`, `NOWATER`, `TOWED`, `TRAILERSLEFT`, `TRAILERLEFT` and `TRAILERUNHITCHED`.
+- Each of the six `mcinterface*` projects has its own `WrapperWorld` implementing `keepChunkLoaded`, `chunkLoaded` and `getBlockSurfaceFlags`. The last uses `AWrapperWorld.getPartialTopFlags` for slabs and paths (`BLOCK_LOW_TOP`). So a change to `AWrapperWorld` must be made in all six.
 
 ## Conventions the code relies on
 
 - Yaw is in degrees and rises turning left; a vehicle heads along `(sin yaw, cos yaw)` in x, z. Curvature is radians per block, positive turning left. Rudder input has the opposite sign.
 - Speeds are in m/s inside navigation and summoning. MTS's `velocity` is blocks per tick before `speedFactor`; convert at the edges only.
-- A surface at height `y` is the top of the solid block at `y - 1`. A column can have several surfaces, so always look one up near a known height.
-- The vehicle yaws about its origin, so the origin is the point that follows the route.
-- Unloaded and liquid columns are blocked.
+- A surface at height `y` is the top of the solid block at `y - 1`, or a bottom slab in block `y` over a drop of at least 3 blocks or over liquid (`TerrainMap.isGround`). For a vehicle that floats, a water surface is the top of a liquid block at `y - 1` with no liquid at `y`. A column can have several surfaces, so always look one up near a known height.
+- The vehicle yaws about its origin, so the origin is the point that follows the route. A trailer pivots about its own origin, as MTS tows it.
+- Unloaded columns are blocked. Liquid columns are blocked for a vehicle on land; a boat drives only on water surfaces, and an amphibious vehicle on both (`Medium`).
 
 ## Testing
 
-Run the navigation and summoning tests from the repo root (about three minutes):
+Run the navigation, summoning and primitive map tests from the repo root (about a minute):
 
 ```bash
-./gradlew :mccore:test --tests 'minecrafttransportsimulator.systems.summoning.*' --tests 'minecrafttransportsimulator.systems.navigation.*' -i
+./gradlew :mccore:test --tests 'minecrafttransportsimulator.systems.summoning.*' --tests 'minecrafttransportsimulator.systems.navigation.*' --tests 'minecrafttransportsimulator.baseclasses.*' -i
 ```
 
 Use the package names, not `'*summoning*'`: on Windows the Java launcher expands wildcards itself, so that pattern matches `SUMMONING_PLAN.md` in the repo root and Gradle finds no tests.
 
-Tests of `navigation` classes live in the `navigation` test package and must not use anything from `summoning`. The shared fakes (`FakeTerrain`, `CountingTerrain`, `DriveSimulator`, `TestShapes`) are there too, so summoning tests can use them.
+Tests of `navigation` classes live in the `navigation` test package and must not use anything from `summoning`. The shared fakes (`FakeTerrain`, `CountingTerrain`, `DriveSimulator`, `TestShapes`) are there too, so summoning tests can use them. `FakeTerrain` can make water (`fillWater`) and blocks of any height in sixteenths (`fillPartial`). `navigation` also has `GiveWayTest`, `ShoreFinderTest`, `TrailerTest` and `FlightCorridorTest`, and `baseclasses` has `PrimitiveMapTest`.
 
 - **`SummonInvariantsTest`** is what summoning may never do: a route the vehicle cannot drive, one that touches the player, or a plan that differs with how its time was sliced. Never weaken it to make a change pass.
 - **`SummonScorecardTest`** scores every vehicle at every place plus 30 made-up places against `mccore/src/test/resources/summoning/scorecard-baseline.tsv`, and fails if a guarded metric gets worse. Each run writes `mccore/build/summon-scorecard.tsv`. Lines starting `SCORE` in the output show totals, improvements and regressions.
 - **`SummonSweepTest`** prints one `SWEEP` line per summon with timings and search counts, for tuning.
-- **`TraceDriveMain`** prints one drive tick by tick, for working out why it went as it did.
+- **`TraceDriveMain`** prints one drive tick by tick, for working out why it went as it did: `<stop> placed|standing|again`, or `<place> <vehicle>` (e.g. `forest cartrailer`). A towed trailer is followed and its clipping shown.
 - `SummonScenarios` holds the shared vehicles and places. Add one there and every test picks it up.
 
 Rules for the baseline:
@@ -81,9 +94,10 @@ Rules for the baseline:
 - A regression in one metric is acceptable only when it is the stated price of a larger gain, and the trade is written down. Never update the baseline just to make the test pass.
 - When you fix a bug, add the place or stop that shows it to `SummonScenarios` or the scorecard first, so the fix is visible in the numbers.
 
-- **`VehicleSummonJobTest`** runs the job for ground vehicles in `FakeSummonWorld`, with `FakeSummonVehicle` (driven like `SimVehicle`) and `FakeSummonPlayer`: every way a call goes, and cancel, logout, failure and riders in every phase. Add a test there for any new phase or exit.
+- **`VehicleSummonJobTest`** runs the job in `FakeSummonWorld`, with `FakeSummonVehicle` (driven like `SimVehicle`, flown as `FlightAutopilot` would, and towing a `FakeTrailer` that hitches again as MTS does) and `FakeSummonPlayer`. It covers every way a call goes, for ground vehicles, boats, aircraft and vehicles with trailers. It also covers cancel, logout, `fail` and riders in every phase and waiting state. Add a test there for any new phase or exit.
+- **`VehicleSummonManagerTest`** covers sharing search time, the cooldown and telling a caller whose call was taken over.
 
-What the tests do not cover: the `WrapperSummon*` and `WrapperDrivenVehicle` adapters, real teleporting, flight and landing, and anything that depends on real MTS physics. `SimVehicle` is a stand-in whose numbers are not taken from MTS. Changes in those areas need an in-game check, which you cannot do yourself: say plainly what was not verified and give the user the steps to check it.
+What the tests do not cover: the `WrapperSummon*` and `WrapperDrivenVehicle` adapters, real teleporting and re-hitching, flight and landing, floating, and anything that depends on real MTS physics. `SimVehicle` is a stand-in whose numbers are not taken from MTS. Changes in those areas need an in-game check, which you cannot do yourself: say plainly what was not verified and give the user the steps to check it.
 
 ## Guidelines for changes
 
@@ -122,7 +136,7 @@ This code ships inside MTS, so it must look and be laid out like the rest of `mc
 - **Naming.** Interfaces start with `I` and abstract classes with `A`, as in core. Packets are `Packet<Area><Action>` and screens `GUI<Name>`.
 - **Registration lists** (packets in `APacketBase`, language entries, config entries) stay in the order the list already uses, which for packets is alphabetical within each section. Packet indices come from that order, so never insert one mid-list out of order.
 - **Code style.** Every class has a Javadoc ending in an `@author` line, as all of core does. Four-space indents, braces on the same line, `//Comment` with no space after the slashes, and `/**...**/` on one-line member docs. Lambdas are fine; streams and `Optional` are not used anywhere in core, so use loops. Java 8 only.
-- **Line endings.** Core files are a mix of CRLF and LF. Keep each file's existing endings when editing it, and use LF for new files. A whole-file line-ending change hides the real diff.
+- **Line endings.** Core files are a mix of CRLF and LF. Keep each file's existing endings when editing it, and use LF for new files. A whole-file line-ending change hides the real diff. With `core.autocrlf=true`, stage a file with mixed line endings with `git -c core.autocrlf=false add`.
 
 ### Generalise what could be used elsewhere
 

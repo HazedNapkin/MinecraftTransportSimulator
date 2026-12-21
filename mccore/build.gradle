@@ -61,6 +61,7 @@ dependencies {
 
     //Unit tests for code that doesn't need Minecraft running.
     testImplementation("junit:junit:4.13.2")
+    embed("com.tianscar.javasound:jaad:0.9.4")
 }
 
 //Here is where we zip up all embeds and add them to our jar.

@@ -105,6 +105,9 @@ final class FakeSummonVehicle implements ISummonVehicle {
     double scriptedAlong;
     double scriptedSpeed;
     int scriptedSyncs;
+    /**True once a scripted route is skidding to its stop, and how fast it was going when it started to.**/
+    boolean scriptedInSkid;
+    double scriptedSkidEntrySpeed;
     /**Set to stop it moving at all, as if it had driven into something.**/
     boolean jammed;
     /**What kind of vehicle it is, for what drives remember of it: its type's name unless set.**/
@@ -172,9 +175,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
                 fly();
             }
         } else if (groundAutopilotMode != GroundAutopilot.MODE_OFF) {
-            if (!jammed) {
-                stepGroundAutopilot();
-            }
+            stepGroundAutopilot(!jammed);
         } else if (jammed) {
             sim.velocity = 0;
         } else {
@@ -184,29 +185,71 @@ final class FakeSummonVehicle implements ISummonVehicle {
         stepTrailer();
     }
 
-    /**Simulates Mode 1 (terminal skid) and Mode 2 (full scripted route) in tests.**/
-    private void stepGroundAutopilot() {
-        if (groundAutopilotMode == GroundAutopilot.MODE_SKID) {
+    /**
+     * Simulates Mode 1 (terminal skid) and Mode 2 (full scripted route) in tests.  As in {@link GroundAutopilot}, a
+     * scripted route ends in a skid to the stop that pausing doesn't stop, and the autopilot goes on along its route
+     * or skid whether or not the vehicle can move, so a vehicle that can't (free false) is left behind where it is.
+     */
+    private void stepGroundAutopilot(boolean free) {
+        if (groundAutopilotMode == GroundAutopilot.MODE_SKID || (groundAutopilotMode == GroundAutopilot.MODE_SCRIPTED && scriptedInSkid)) {
             skidTick += 1;
             double u = Math.max(0, Math.min(1, skidTick / Math.max(1, skidDuration)));
-            double progress = 1.0 - Math.pow(1.0 - u, 2.2);
-            sim.x = skidStartX + (skidTargetX - skidStartX) * progress;
-            sim.z = skidStartZ + (skidTargetZ - skidStartZ) * progress;
-            sim.yaw = RotationMatrix.clampAngle(skidStartYaw + RotationMatrix.clampAngle(skidTargetYaw - skidStartYaw) * u);
-            sim.velocity = u >= 1.0 ? 0 : Math.hypot(skidTargetX - skidStartX, skidTargetZ - skidStartZ) * (1.0 - u) / Math.max(0.5, skidDuration * DriveControls.TICK);
+            if (free) {
+                double progress = 1.0 - Math.pow(1.0 - u, 2.2);
+                sim.x = skidStartX + (skidTargetX - skidStartX) * progress;
+                sim.z = skidStartZ + (skidTargetZ - skidStartZ) * progress;
+                sim.yaw = RotationMatrix.clampAngle(skidStartYaw + RotationMatrix.clampAngle(skidTargetYaw - skidStartYaw) * u);
+                sim.velocity = u >= 1.0 ? 0 : Math.hypot(skidTargetX - skidStartX, skidTargetZ - skidStartZ) * (1.0 - u) / Math.max(0.5, skidDuration * DriveControls.TICK);
+            } else {
+                sim.velocity = 0;
+            }
+            if (scriptedInSkid) {
+                scriptedAlong = scriptedRoute.totalLength() - (1.0 - u) * scriptedRoute.skidDistance;
+                scriptedSpeed = scriptedSkidEntrySpeed * (1.0 - u);
+            }
             if (u >= 1.0) {
                 groundAutopilotFinished = true;
             }
         } else if (groundAutopilotMode == GroundAutopilot.MODE_SCRIPTED && scriptedRoute != null) {
             if (groundAutopilotPaused) {
                 scriptedSpeed = Math.max(0, scriptedSpeed - 10 * DriveControls.TICK);
-                sim.velocity = scriptedSpeed;
+                sim.velocity = free ? scriptedSpeed : 0;
                 return;
             }
             double total = scriptedRoute.totalLength();
+            int last = scriptedRoute.x.length - 1;
+            if (total - scriptedAlong <= scriptedRoute.skidDistance && scriptedSpeed >= 3.0) {
+                //Skid the rest of the way, from where it is to the end of the route.
+                scriptedInSkid = true;
+                scriptedSkidEntrySpeed = scriptedSpeed;
+                skidStartX = sim.x;
+                skidStartZ = sim.z;
+                skidStartYaw = sim.yaw;
+                skidTargetX = scriptedRoute.x[last];
+                skidTargetZ = scriptedRoute.z[last];
+                skidTargetYaw = scriptedRoute.goalYaw;
+                skidDuration = GroundAutopilot.computeSkidDurationTicks(Math.hypot(skidTargetX - sim.x, skidTargetZ - sim.z), scriptedSpeed, scriptedRoute.skidBraking);
+                skidTick = 0;
+                stepGroundAutopilot(free);
+                return;
+            }
             scriptedSpeed = Math.min(Math.max(scriptedSpeed + 8 * DriveControls.TICK, 4.0), 18.0);
             scriptedAlong = Math.min(total, scriptedAlong + scriptedSpeed * DriveControls.TICK);
-            int last = scriptedRoute.x.length - 1;
+            if (scriptedAlong >= total - 0.15) {
+                scriptedSpeed = 0;
+                sim.velocity = 0;
+                groundAutopilotFinished = true;
+                if (free) {
+                    sim.x = scriptedRoute.x[last];
+                    sim.z = scriptedRoute.z[last];
+                    sim.yaw = scriptedRoute.goalYaw;
+                }
+                return;
+            }
+            if (!free) {
+                sim.velocity = 0;
+                return;
+            }
             int idx = 0;
             while (idx + 1 < last && scriptedRoute.distances[idx + 1] < scriptedAlong) {
                 ++idx;
@@ -216,16 +259,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
             sim.x = scriptedRoute.x[idx] + (scriptedRoute.x[idx + 1] - scriptedRoute.x[idx]) * t;
             sim.z = scriptedRoute.z[idx] + (scriptedRoute.z[idx + 1] - scriptedRoute.z[idx]) * t;
             sim.yaw = RotationMatrix.clampAngle(scriptedRoute.yaw[idx] + RotationMatrix.clampAngle(scriptedRoute.yaw[idx + 1] - scriptedRoute.yaw[idx]) * t);
-            if (scriptedAlong >= total - 0.15) {
-                sim.x = scriptedRoute.x[last];
-                sim.z = scriptedRoute.z[last];
-                sim.yaw = scriptedRoute.goalYaw;
-                scriptedSpeed = 0;
-                sim.velocity = 0;
-                groundAutopilotFinished = true;
-            } else {
-                sim.velocity = scriptedSpeed;
-            }
+            sim.velocity = scriptedSpeed;
         }
     }
 
@@ -585,6 +619,8 @@ final class FakeSummonVehicle implements ISummonVehicle {
         skidDirUsed = skidDir;
         skidDuration = GroundAutopilot.computeSkidDurationTicks(Math.hypot(targetX - sim.x, targetZ - sim.z), entrySpeed, skidBraking);
         skidTick = 0;
+        scriptedInSkid = false;
+        scriptedRoute = null;
     }
 
     @Override
@@ -595,6 +631,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
         scriptedRoute = route;
         scriptedAlong = startAlong;
         scriptedSpeed = startSpeed;
+        scriptedInSkid = false;
         ++scriptedSyncs;
     }
 
@@ -613,6 +650,7 @@ final class FakeSummonVehicle implements ISummonVehicle {
         groundAutopilotMode = GroundAutopilot.MODE_OFF;
         groundAutopilotPaused = false;
         scriptedRoute = null;
+        scriptedInSkid = false;
     }
 
     @Override
@@ -623,6 +661,11 @@ final class FakeSummonVehicle implements ISummonVehicle {
     @Override
     public boolean isGroundAutopilotFinished() {
         return groundAutopilotFinished;
+    }
+
+    @Override
+    public boolean isInTerminalSkid() {
+        return groundAutopilotMode == GroundAutopilot.MODE_SKID || (groundAutopilotMode == GroundAutopilot.MODE_SCRIPTED && scriptedInSkid);
     }
 
     @Override

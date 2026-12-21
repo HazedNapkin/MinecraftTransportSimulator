@@ -407,6 +407,12 @@ abstract class AEntityVehicleD_Moving extends AEntityVehicleC_Colliding {
     }
 
     @Override
+    public void remove() {
+        super.remove();
+        VehicleSummonManager.onVehicleRemoved((EntityVehicleF_Physics) this);
+    }
+
+    @Override
     public void connectTrailer(TowingConnection connection, boolean notifyClient) {
         super.connectTrailer(connection, notifyClient);
         AEntityVehicleD_Moving towedVehicle = connection.towedVehicle;

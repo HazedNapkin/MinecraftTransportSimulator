@@ -290,6 +290,14 @@ public final class VehicleSummonManager {
     }
 
     /**
+     * Called when a vehicle is removed from the world on either side, unloaded or not.  A call it's on notices by itself
+     * on its next tick; this only drops what the ground autopilot kept of it on this side.
+     */
+    public static void onVehicleRemoved(EntityVehicleF_Physics vehicle) {
+        GroundAutopilot.forget(vehicle);
+    }
+
+    /**
      * True if the vehicle is loaded in a server world other than this one, or was last saved in one.  Every server
      * world has been ticked, so is in {@link #summonWorlds}.  Loads no chunks there.
      */

@@ -28,6 +28,9 @@ import minecrafttransportsimulator.systems.navigation.VehicleShape;
  * <p>
  * A vehicle towing a trailer sets off standing, as the job places it, and the trailer is followed behind it as MTS
  * would tow it: it counts in whether anything clipped and how near the player anything came.
+ * <p>
+ * In the skid arrival mode, it hands over to the ground autopilot where the job would, and the skid to the stop is
+ * followed as the autopilot moves it, measured on its own: see {@link #followSkid}.
  *
  * @author HazedNapkin
  */
@@ -40,6 +43,8 @@ final class SimDrive {
     private static final int MAX_ROLL_TICKS = 20 * 10;
     /**The least a control must change for the job to send it to clients.**/
     private static final double SEND_THRESHOLD = 0.005;
+    /**How far apart a skid is checked along its line, in blocks, as planning checks between poses.**/
+    private static final double SKID_STEP = 0.125;
 
     /**How a drive ended.**/
     enum Outcome {
@@ -64,6 +69,14 @@ final class SimDrive {
         double sideOffset;
         double yawOffset;
         double cruiseSpeed = SummonScenarios.getCruiseSpeed();
+        /**Most sideways acceleration planned in turns, and the least braking planned for, in m/s per second, as the job sets them for its arrival mode.**/
+        double sideAcceleration = new SpeedProfile.Settings().sideAcceleration;
+        double minBraking;
+        /**
+         * In the skid arrival mode, how hard the skid to the stop brakes, in m/s per second, which says where it hands
+         * over to the autopilot; or 0 to drive with the controls all the way.
+         */
+        double skidBraking;
         /**
          * What earlier drives have learnt of how vehicles brake and coast, to plan how hard to brake from as the job
          * does, and to remember what this one learns in, under the kind's name, or null to start afresh.
@@ -114,6 +127,12 @@ final class SimDrive {
         /**How near the player the vehicle would be stopped exactly at the end of the route, in blocks, if a player was given.**/
         double plannedGap = Double.MAX_VALUE;
         int shifts;
+        /**In the skid arrival mode: whether it handed over to skid to the stop, how fast it was going then, in m/s, and how far from the end of the route.**/
+        boolean skidded;
+        double skidEntrySpeed;
+        double skidDistance;
+        /**How many places along the skid, an eighth of a block apart, the vehicle doesn't fit at, if a world was given.**/
+        int skidClipped;
 
         boolean arrived() {
             return outcome == Outcome.ARRIVED || outcome == Outcome.STALLED_SHORT;
@@ -130,7 +149,8 @@ final class SimDrive {
         profileSettings.cruiseSpeed = setup.cruiseSpeed;
         profileSettings.steeringMargin = VehicleSummonJob.TURN_RADIUS_MARGIN;
         double plannedBraking = setup.memory != null && !Double.isNaN(setup.memory.getBraking(setup.kind)) ? setup.memory.getPlannedBraking(setup.kind, VehicleSummonJob.BRAKING) : VehicleSummonJob.getUnlearntBraking(setup.medium);
-        profileSettings.braking = plannedBraking;
+        profileSettings.braking = Math.max(plannedBraking, setup.minBraking);
+        profileSettings.sideAcceleration = setup.sideAcceleration;
         profileSettings.minSpeed = VehicleSummonJob.MIN_SPEED;
         //Placed towing something, it's placed standing, to wait for the trailer to be hitched again.
         boolean placedMoving = route.placed && setup.trailer == null;
@@ -138,6 +158,15 @@ final class SimDrive {
         PathTracker.Settings trackerSettings = new PathTracker.Settings();
         trackerSettings.braking = plannedBraking;
         PathTracker tracker = new PathTracker(route, profile, kinematics, trackerSettings);
+        double skidReach = 0;
+        if (setup.skidBraking > 0) {
+            //How far out it may start to skid, as the job works it out.
+            PoseChecker skidChecker = new PoseChecker(new TerrainMap(setup.terrain != null ? setup.terrain : FakeTerrain.flat(1), setup.medium), setup.shape);
+            if (setup.player != null) {
+                skidChecker.keepClear(setup.player, VehicleSummonJob.PLAYER_RADIUS);
+            }
+            skidReach = TerminalSkid.getSkidReach(skidChecker, route, profile.distances, TerminalSkid.MAX_TRIGGER_DISTANCE);
+        }
 
         //A placed vehicle sets off already moving at the speed planned for there, its engine just started, in neutral.
         Route.Pose start = route.getStart();
@@ -177,6 +206,17 @@ final class SimDrive {
                 if (shift != DriveControls.Shift.NONE) {
                     vehicle.shift(shift);
                     ++result.shifts;
+                }
+            }
+            if (setup.skidBraking > 0) {
+                //Where the job hands over to the autopilot to skid the rest of the way, as it does.
+                boolean lastLeg = !command.reverse && !command.pivot && command.remaining <= command.legRemaining + 1e-6;
+                if (lastLeg && speed >= VehicleSummonJob.MIN_SKID_ENTRY_SPEED && command.remaining <= Math.min(skidReach, TerminalSkid.getTriggerDistance(speed, 0, setup.skidBraking))) {
+                    result.skidded = true;
+                    result.skidEntrySpeed = speed;
+                    result.skidDistance = command.remaining;
+                    result.outcome = Outcome.ARRIVED;
+                    break;
                 }
             }
             DriveControls.Controls controls = driver.update(command, speed, vehicle.goingInReverse, shifting);
@@ -245,6 +285,16 @@ final class SimDrive {
             setup.memory.remember(setup.kind, driver);
         }
 
+        if (result.skidded) {
+            //The autopilot skids it to the end of the route, where it stops dead.
+            Route.Pose end = route.getEnd();
+            followSkid(result, vehicle.x, vehicle.z, vehicle.yaw, groundY, end, checker, gaps);
+            vehicle.x = end.x;
+            vehicle.z = end.z;
+            vehicle.yaw = end.yaw;
+            vehicle.velocity = 0;
+        }
+
         //Parked: the controls are let go of and the parking brake's put on, and it rolls to rest.
         result.parkSpeed = vehicle.getSpeed();
         double parkX = vehicle.x;
@@ -274,6 +324,34 @@ final class SimDrive {
             result.plannedGap = gaps.getNearestDistance(end.x, end.z, end.yaw);
         }
         return result;
+    }
+
+    /**
+     * Follows a skid to the stop at the end pose, from x, z facing yaw, as the ground autopilot moves the vehicle: in a
+     * straight line, turning evenly to the end's heading, leaving out the tail swinging out, which is checked at the end
+     * pose only, by {@link TerminalSkid#chooseDirection}.  Counts in the result how many places along it the vehicle
+     * doesn't fit at, and how near the player it comes, if the checker and gaps are given.
+     */
+    static void followSkid(Result result, double x, double z, double yaw, int groundY, Route.Pose end, PoseChecker checker, ArrivalPlanner gaps) {
+        int steps = Math.max(1, (int) Math.ceil(Math.hypot(end.x - x, end.z - z) / SKID_STEP));
+        double turn = RotationMatrix.clampAngle(end.yaw - yaw);
+        for (int step = 1; step <= steps; ++step) {
+            double t = (double) step / steps;
+            double atX = x + (end.x - x) * t;
+            double atZ = z + (end.z - z) * t;
+            double atYaw = yaw + turn * t;
+            if (gaps != null) {
+                result.nearestToPlayer = Math.min(result.nearestToPlayer, gaps.getNearestDistance(atX, atZ, atYaw));
+            }
+            if (checker != null) {
+                int y = checker.terrain.findSurface((int) Math.floor(atX), (int) Math.floor(atZ), groundY, 1, 2, checker.shape.top - checker.shape.bottom);
+                if (y == TerrainMap.NO_SURFACE || !checker.canDrive(atX, y, atZ, atYaw)) {
+                    ++result.skidClipped;
+                } else {
+                    groundY = y;
+                }
+            }
+        }
     }
 
     /**Notes how near the player the vehicle is and whether it fits where it is, and returns the height of the ground under it.**/

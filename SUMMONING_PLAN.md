@@ -23,7 +23,7 @@ Every step must also fit in with core MTS and generalise what could be used else
 
 At commit `ee0782a7d` the scorecard reads: 37 of 41 named summons find a route (the bus, tank and truck do not fit in the passage, and the bus does not fit in the forest), 60 of 60 made-up ones do, and every route found is driven to a stop. Clipping is 3 ticks in total, worst stray 0.32 blocks, worst stop error 0.21 blocks for normal vehicles. Planning takes 4 to 154 ms and allocates about 65 MB a plan on average. The outlier is a car with weak brakes, which overshoots by about 4.9 blocks.
 
-## Status (final review, 2026-12-10)
+## Status (updated 2026-12-21)
 
 Nothing below has been checked in game: every step marked done is done in code and tests only. The checks for the user are collected in **In-game check list** at the end.
 
@@ -53,15 +53,42 @@ Nothing below has been checked in game: every step marked done is done in code a
     - No line endings were changed.
     - Nothing is left over from debugging.
   - The packet order is as `master` has it: see Phase 0.
+- After the final review (2026-12-10), each with its tests:
+  - A call refused straight away refunds the player's cooldown (`a62e55032`).
+  - Search time is shared only between calls that are searching (`ce6855d49`).
+  - A replan after waiting for something standing in the road keeps clear of it (`68d396add`).
+  - `HybridSearch` keeps its visited states in a `LongObjectMap`, cutting allocation with the same routes (`abca75caf`).
+  - A landing aircraft also holds above vehicles and mobs under the spot, and reuses its footprint buffers (`56266a8d7`).
+  - Phase 10 gap 4: a nearby fly-in aircraft that's towing unhitches and parks what it tows before taking off, and says so (`766804499`).
+  - Phase 10 gap 2: `GiveWay` follows a towed trailer along the route ahead (`9886a5bf5`).
+  - The flight and landing phases moved into `FlightSummonController`, behaviour unchanged (`2f82d8415`).
+  - **Arrival modes** (`2ba8fedaf`): see below.
+
+**Arrival modes (2026-12-21).** A pack can let a ground vehicle arrive in a skid (`summonArrivalModes`, default `summonArrivalMode`), and the phone's mode button cycles through what it allows. Skid drives in faster with the real controls and hands over to `GroundAutopilot` to skid the last few blocks; scripted has `GroundAutopilot` move it along the whole route (sent by `PacketVehicleGroundAutopilot`) and skid at the end. Towing, floating and flying vehicles always arrive normally. Brought up to the rules in CLAUDE.md:
+- Fixed:
+  - A skid ignored a player stepping into its path. A skid can't pause, so it's now cut short into a straight stop a block before whatever stepped in, then the vehicle drives on with the controls once the way is clear (`cutSkidShortIfBlocked`).
+  - A scripted drive whose autopilot ran to the end of its route while the vehicle was held back was called arrived. Now an autopilot that ends more than a block from the goal counts as stuck (`finishAutopilot`).
+  - A scripted drive had no stuck check. It now has the same one the normal drive has: one replan, then a teleport.
+  - The skid started wherever the trigger distance fell, so on a route that turns near the end its straight line to the goal cut the corner, through what the route went round. It now starts only where the vehicle fits all along that line, kept clear of the caller (`TerminalSkid.getSkidReach`).
+  - The ground autopilot's state on the client was never cleared. `AEntityVehicleD_Moving.remove` now calls `VehicleSummonManager.onVehicleRemoved`, which drops it on both sides.
+  - Commit `2ba8fedaf` had turned 11 files from LF to CRLF. Their endings are restored.
+- Tested in `VehicleSummonJobTest`: both modes skid to a stop by the player; cancel, logout, failure and someone getting in while skidding and while driving scripted; unloading in either; the caller stepping into a scripted drive and into a skid; a scripted drive held back is stuck, not arrived; how far a skid swings and starts.
+- Scored: the car at every place in both modes (`<place>/car@skid`, `<place>/car@scripted`), with `skidSwing`, `skidEntrySpeed`, `skidDistance` and `skidClipped`. New baseline rows only; no existing row moved. All 34 rows find a route and arrive, 28 of 34 have room to swing the tail out, and none of the skids clip, but for `forest` (2 of the skid row's checks, 1 of the scripted row's), where the goal is right against a tree, as for the normal car.
 
 **Open.**
 - **1.4:** a vehicle (and its trailer) can be lost if the server stops in the one tick of `TELEPORT_SPAWN`. This needs investigating in game.
 - **Phase 9**, and with it Phase 4 step 3: these need the user's drive reports (`summonDebug` on) from a car, a truck or bus, and a tracked vehicle.
-- **Phase 10:** the four trailer gaps listed under its steps (a nearby vehicle with a trailer, `GiveWay` and the trailer, replans with a trailer, a nearby aircraft that's towing), and `forest/cartrailer`'s 57 clipped ticks, which need a soft margin on goals.
+- **Phase 10:** trailer gaps 1 (a nearby vehicle with a trailer) and 3 (replans with a trailer), listed under its steps, and `forest/cartrailer`'s 57 clipped ticks, which need a soft margin on goals.
+- **Arrival modes:**
+  - In skid mode the car slows for the last turn before its run-in, so on most routes it starts skidding only about 5 to 6 blocks out at about 5 m/s (`skidEntrySpeed`). That's a short, slow skid. Planning the last turn gentler, or later, would let it come in faster.
+  - Scripted mode doesn't follow a caller who moves (3.1) or recheck the route for blocks put in its way (3.3). It does stop for things in the road and for the caller.
+  - A scripted drive whose skid was cut short finishes the last block or so with the real controls.
+  - The ground autopilot's client side, and dropping its state when a vehicle unloads on a client, are untested: `GroundAutopilot` needs a real vehicle.
 - **Generalising:**
   - `ISummonVehicle` is tied to summoning by its saved variable names (`phone_drive`, `phone_fly_held`).
   - The debug markers are switched by `summonDebug`.
   - `VehiclePhone.holdIfFlownBefore` can go once aircraft saved hovering under the old `phone_fly` names are rare.
+  - `GroundAutopilot` (in `navigation`) is run and forgotten through `VehicleSummonManager`'s hooks. Anything else that used it would need core to call it directly, as `PartGroundDevice` does for `isSkidding`.
 - **Not compiled here:** `mcinterfaceneoforge1211` (Minecraft 1.21.1). It needs JDK 21, which isn't installed, and it isn't in `settings.gradle.kts`. Its `WrapperWorld` changes match the other five line for line, and those compile.
 - **The descent's check for players under the landing spot** asks the world for players every tick while an aircraft comes down. It's a small box and only while landing, and not hurting the player comes first, so it's left as is. Every few ticks would do if it shows up in a profile.
 
@@ -562,6 +589,15 @@ Nothing on this branch has been run in Minecraft. These are the checks, by featu
 7. Restart the server. Vehicles should still be found where they were last saved (`mtsvehiclelocations.txt`).
 
 **Debug markers (Phase 0).** With `summonDebug` on and hitboxes shown (F3+B), the route, start, goal and candidates should be drawn on a called vehicle. With it off, nothing should be drawn.
+
+**Arrival modes.** Use a pack car with `summonArrivalModes` allowing skid and scripted, on open flat ground unless said otherwise.
+1. Press the phone's mode button: it should cycle Normal, Skid, Scripted (only those the pack allows), and the choice should stay after closing and reopening the phone.
+2. Call it in Skid mode from about 60 blocks. It should drive in fast with the controls, skid the last few blocks with the tail out away from you, wheels not turning and the skid effect showing, and stop by you with the parking brake on. Check on a second client that it looks the same there.
+3. Call it in Scripted mode. It should drive the whole way smoothly, drift in corners, skid to the stop, and park. Check on a second client too.
+4. In each mode, step into its path just before it starts to skid. It should stop short of you in a straight line, wait, and pull up once you step aside.
+5. In Scripted mode, put a block on its route while it drives. It should stop against it rather than drive through, then replan or be put beside you (`STUCKTELEPORT`).
+6. Log out, or walk far enough to unload it, while it's skidding or driving scripted. It should be parked where it was with its parking brake on, and on a client that saw it, not keep sliding.
+7. Call a car towing a trailer, a boat and an aircraft with Skid set. Each should arrive normally.
 
 **Still to investigate (1.4).** Find out what goes wrong if a teleported vehicle is spawned again on the same tick it's removed. Until that's known, a server stopping in that one tick can lose the vehicle.
 

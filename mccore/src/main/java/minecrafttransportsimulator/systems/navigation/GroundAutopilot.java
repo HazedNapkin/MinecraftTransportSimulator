@@ -199,6 +199,22 @@ public final class GroundAutopilot {
         return true;
     }
 
+    /**
+     * True while the vehicle is skidding to its stop: the whole of {@link #MODE_SKID}, and the end of a scripted route.
+     * A skid can't pause, as {@link #setPaused} doesn't stop one, so what drives it must cut it short instead.
+     */
+    public static boolean isInTerminalSkid(EntityVehicleF_Physics vehicle) {
+        int mode = getMode(vehicle);
+        if (mode == MODE_SKID) {
+            return true;
+        }
+        if (mode == MODE_SCRIPTED) {
+            ScriptedState state = getRouteMap(vehicle).get(vehicle.uniqueUUID);
+            return state != null && state.inTerminalSkid;
+        }
+        return false;
+    }
+
     /**Returns how far along the scripted route the vehicle currently is, in blocks (or 0 if not in scripted mode).**/
     public static double getScriptedAlong(EntityVehicleF_Physics vehicle) {
         ScriptedState state = getRouteMap(vehicle).get(vehicle.uniqueUUID);
@@ -291,12 +307,14 @@ public final class GroundAutopilot {
         }
     }
 
-    /**Clears any cached state for a vehicle when it is removed or unloaded.**/
-    public static void clearState(UUID vehicleUUID) {
-        serverRoutes.remove(vehicleUUID);
-        clientRoutes.remove(vehicleUUID);
-        serverSkidding.remove(vehicleUUID);
-        clientSkidding.remove(vehicleUUID);
+    /**
+     * Forgets what this side keeps of the vehicle, when it's removed or unloaded, so a route it was driving isn't kept
+     * for ever.  Only this side's: in single player the other side's copy of the vehicle is still there.  If it was
+     * driving, it's saved in the mode it was in, and whatever drove it parks it when it's loaded again.
+     */
+    public static void forget(EntityVehicleF_Physics vehicle) {
+        getRouteMap(vehicle).remove(vehicle.uniqueUUID);
+        (vehicle.world.isClient() ? clientSkidding : serverSkidding).remove(vehicle.uniqueUUID);
     }
 
     /**Runs one tick of ground autopilot on both client and server, just before {@code moveVehicle()}.**/

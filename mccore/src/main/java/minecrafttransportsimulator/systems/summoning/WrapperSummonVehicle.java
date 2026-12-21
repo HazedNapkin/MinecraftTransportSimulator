@@ -205,6 +205,11 @@ final class WrapperSummonVehicle extends WrapperDrivenVehicle implements ISummon
     }
 
     @Override
+    public boolean isInTerminalSkid() {
+        return GroundAutopilot.isInTerminalSkid(vehicle);
+    }
+
+    @Override
     public double getScriptedAlong() {
         return GroundAutopilot.getScriptedAlong(vehicle);
     }

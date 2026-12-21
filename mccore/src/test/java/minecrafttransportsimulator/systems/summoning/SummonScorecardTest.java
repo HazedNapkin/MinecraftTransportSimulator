@@ -15,6 +15,7 @@ import org.junit.Test;
 
 import minecrafttransportsimulator.baseclasses.Point3D;
 import minecrafttransportsimulator.systems.navigation.DriveMemory;
+import minecrafttransportsimulator.systems.navigation.GroundAutopilot;
 import minecrafttransportsimulator.systems.navigation.PoseChecker;
 import minecrafttransportsimulator.systems.navigation.Route;
 import minecrafttransportsimulator.systems.navigation.RouteGoal;
@@ -38,6 +39,11 @@ import minecrafttransportsimulator.systems.navigation.VehicleKinematics;
  * planning cache going back to boxing its keys but not the noise.
  * Times vary far more, so they're not kept at all: the {@link SummonSweepTest} prints them.
  * <p>
+ * The car is also summoned at every place arriving in the skid and scripted modes ({@link ArrivalMode}), as packs set
+ * them up by default: planned at the speed it comes in at then, and the skid to the stop at the end followed as the
+ * autopilot moves it.  In the skid mode the approach is driven with the controls as far as where it starts skidding.
+ * The scripted mode is moved along its route exactly, so that's scored by planning and the skid alone.
+ * <p>
  * Besides the places, the stops are scored on their own: a straight drive to a stop, by vehicles with weak brakes,
  * slow engines, on slopes and that creep, as stopping in the right place is what the controls find hardest.  And a
  * batch of made-up places is scored together, for what no place was written for.
@@ -54,7 +60,10 @@ public class SummonScorecardTest {
     private static final int FUZZ_PLACES = 30;
     private static final String[] FUZZ_VEHICLES = { "car", "truck", "cartrailer" };
     /**What's added up over every scenario to show at a glance, and what the worst of is shown.**/
-    private static final String[] SUMMED = { "found", "hidden", "arrived", "expansions", "worldCalls", "misfits", "clipped", "controlsSent", "planMb" };
+    private static final String[] SUMMED = { "found", "hidden", "arrived", "expansions", "worldCalls", "misfits", "clipped", "controlsSent", "planMb", "skidSwing", "skidClipped" };
+    /**The vehicle scored arriving in each of the modes that skid to the stop, and how fast those modes come in, in m/s, unless the pack says.**/
+    private static final String ARRIVAL_MODE_VEHICLE = "car";
+    private static final double SKID_CRUISE_SPEED = VehicleSummonJob.DEFAULT_SKID_SPEED / 3.6;
     private static final String[] WORST = { "stopError", "parkSpeed", "yawError", "gapLost", "stray" };
 
     private static Scorecard newScorecard() {
@@ -67,7 +76,10 @@ public class SummonScorecardTest {
                 .info("overshoot").info("sideError").info("plannedGap")
                 //Driving: how it got there.
                 .lower("stray", 0.03, 0).lower("clipped", 0, 0).higher("nearestToPlayer", 0.05, 0).lower("seconds", 0.3, 0.03).lower("pedalSwitches", 1, 0).lower("steeringTravel", 5, 0.1).lower("controlsSent", 5, 0.05)
-                .info("late").info("peakBraking");
+                .info("late").info("peakBraking")
+                //Arriving in a skid: whether the tail can swing out by the player, how fast it's going when it starts
+                //to skid, which is what makes it a skid, and whether the skid cuts through anything.
+                .higher("skidSwing", 0, 0).higher("skidEntrySpeed", 0.1, 0).info("skidDistance").lower("skidClipped", 0, 0);
     }
 
     @Test
@@ -76,6 +88,7 @@ public class SummonScorecardTest {
         scorePlaces(scorecard);
         scoreStops(scorecard);
         scoreFollows(scorecard);
+        scoreArrivalModes(scorecard);
         scoreFuzz(scorecard);
 
         File out = new File(System.getProperty("summon.scorecard.out", "build/summon-scorecard.tsv")).getAbsoluteFile();
@@ -121,24 +134,10 @@ public class SummonScorecardTest {
 
     /**Plans and drives one summon, and scores it under the name.**/
     private static void score(Scorecard scorecard, String name, SummonScenarios.Place place, SummonScenarios.Vehicle vehicle) {
-        SummonScenarios.Plan plan = SummonScenarios.plan(place, vehicle, Long.MAX_VALUE);
-        scorecard.put(name, "found", plan.route != null ? 1 : 0);
-        scorecard.put(name, "expansions", plan.planner.getSearchExpansions());
-        scorecard.put(name, "worldCalls", plan.counter.getWorldCalls());
-        scorecard.put(name, "raycasts", plan.counter.lines);
-        //To a tenth of a megabyte, as it varies a little from run to run.
-        scorecard.put(name, "planMb", Math.round(plan.allocatedBytes / 104857.6) / 10D);
-        if (plan.route == null) {
+        Route route = scorePlan(scorecard, name, place, vehicle, SummonScenarios.plan(place, vehicle, Long.MAX_VALUE));
+        if (route == null) {
             return;
         }
-        Route route = plan.route;
-        if (route.placed) {
-            Route.Pose first = route.getStart();
-            scorecard.put(name, "hidden", SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.placeShape), place.player, first.x, first.y, first.z) ? 0 : 1);
-        }
-        scorecard.put(name, "length", route.getLength());
-        scorecard.put(name, "cusps", route.getCusps().size());
-        scorecard.put(name, "misfits", SummonScenarios.countMisfitsBetweenPoses(place, vehicle, route));
         SimDrive.Setup setup = new SimDrive.Setup();
         setup.terrain = place.terrain;
         setup.shape = vehicle.shape;
@@ -151,6 +150,122 @@ public class SummonScorecardTest {
         scorecard.put(name, "nearestToPlayer", drive.nearestToPlayer);
         scorecard.put(name, "plannedGap", drive.plannedGap);
         scorecard.put(name, "gapLost", Math.max(0, drive.plannedGap - drive.restGap));
+    }
+
+    /**Scores what planning the summon found and what that took, under the name, and returns the route, or null if none.**/
+    private static Route scorePlan(Scorecard scorecard, String name, SummonScenarios.Place place, SummonScenarios.Vehicle vehicle, SummonScenarios.Plan plan) {
+        scorecard.put(name, "found", plan.route != null ? 1 : 0);
+        scorecard.put(name, "expansions", plan.planner.getSearchExpansions());
+        scorecard.put(name, "worldCalls", plan.counter.getWorldCalls());
+        scorecard.put(name, "raycasts", plan.counter.lines);
+        //To a tenth of a megabyte, as it varies a little from run to run.
+        scorecard.put(name, "planMb", Math.round(plan.allocatedBytes / 104857.6) / 10D);
+        if (plan.route == null) {
+            return null;
+        }
+        Route route = plan.route;
+        if (route.placed) {
+            Route.Pose first = route.getStart();
+            scorecard.put(name, "hidden", SpawnSelector.isVisible(new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.placeShape), place.player, first.x, first.y, first.z) ? 0 : 1);
+        }
+        scorecard.put(name, "length", route.getLength());
+        scorecard.put(name, "cusps", route.getCusps().size());
+        scorecard.put(name, "misfits", SummonScenarios.countMisfitsBetweenPoses(place, vehicle, route));
+        return route;
+    }
+
+    /**
+     * The car summoned at every place it is, arriving in the skid and the scripted modes, with what packs get unless
+     * they say otherwise: as {@link VehicleSummonJob} sets them up for the mode.
+     */
+    private static void scoreArrivalModes(Scorecard scorecard) {
+        SummonScenarios.Vehicle vehicle = SummonScenarios.vehicle(ARRIVAL_MODE_VEHICLE);
+        for (SummonScenarios.Place place : SummonScenarios.places()) {
+            if (place.summons(vehicle)) {
+                scoreArrival(scorecard, place.name + "/" + vehicle.name + "@" + ArrivalMode.SKID.id, place, vehicle, ArrivalMode.SKID);
+                scoreArrival(scorecard, place.name + "/" + vehicle.name + "@" + ArrivalMode.SCRIPTED.id, place, vehicle, ArrivalMode.SCRIPTED);
+            }
+        }
+    }
+
+    /**Plans one summon arriving in the mode, follows it in, and scores it under the name.**/
+    private static void scoreArrival(Scorecard scorecard, String name, SummonScenarios.Place place, SummonScenarios.Vehicle vehicle, ArrivalMode mode) {
+        Route route = scorePlan(scorecard, name, place, vehicle, SummonScenarios.plan(place, vehicle, Long.MAX_VALUE, SKID_CRUISE_SPEED));
+        if (route == null) {
+            return;
+        }
+        PoseChecker swingChecker = new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape);
+        scorecard.put(name, "skidSwing", TerminalSkid.chooseDirection(swingChecker, route.goal, place.player, GroundAutopilot.DEFAULT_SKID_ANGLE) != 0 ? 1 : 0);
+        PoseChecker checker = new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape);
+        ArrivalPlanner gaps = new ArrivalPlanner(new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape), new ArrivalPlanner.Settings(), place.player, 0);
+        SimDrive.Result drive;
+        if (mode == ArrivalMode.SKID) {
+            //Driven in with the controls, faster, as far as where it hands over to skid the rest of the way.
+            SimDrive.Setup setup = new SimDrive.Setup();
+            setup.terrain = place.terrain;
+            setup.shape = vehicle.shape;
+            setup.player = place.player;
+            setup.medium = vehicle.medium;
+            setup.cruiseSpeed = SKID_CRUISE_SPEED;
+            setup.sideAcceleration = VehicleSummonJob.SKID_SIDE_ACCELERATION;
+            setup.minBraking = GroundAutopilot.DEFAULT_SKID_BRAKING;
+            setup.skidBraking = GroundAutopilot.DEFAULT_SKID_BRAKING;
+            drive = SimDrive.run(route, vehicle.kinematics, vehicle.dynamics.copy().skidSteer(place.skidSteer), setup);
+            scorecard.put(name, "arrived", drive.arrived() ? 1 : 0);
+            scorecard.put(name, "stray", drive.worstCrossTrack);
+            scorecard.put(name, "seconds", drive.seconds);
+            scorecard.put(name, "pedalSwitches", drive.pedalSwitches);
+            scorecard.put(name, "steeringTravel", drive.steeringTravel);
+            scorecard.put(name, "controlsSent", drive.controlsSent);
+            scorecard.put(name, "clipped", drive.clippedTicks);
+        } else {
+            //Moved along its route exactly, at the speeds planned, until it's near enough the end to skid, as the autopilot does.
+            SpeedProfile.Settings settings = new SpeedProfile.Settings();
+            settings.cruiseSpeed = SKID_CRUISE_SPEED;
+            settings.steeringMargin = VehicleSummonJob.TURN_RADIUS_MARGIN;
+            settings.sideAcceleration = VehicleSummonJob.SKID_SIDE_ACCELERATION;
+            settings.braking = Math.max(VehicleSummonJob.getUnlearntBraking(vehicle.medium), GroundAutopilot.DEFAULT_SKID_BRAKING);
+            settings.minSpeed = VehicleSummonJob.MIN_SPEED;
+            SpeedProfile profile = SpeedProfile.plan(route, vehicle.kinematics, settings, route.placed ? Double.MAX_VALUE : 0);
+            double length = profile.distances[profile.distances.length - 1];
+            PoseChecker reachChecker = new PoseChecker(new TerrainMap(place.terrain, vehicle.medium), vehicle.shape);
+            reachChecker.keepClear(place.player, VehicleSummonJob.PLAYER_RADIUS);
+            double reach = TerminalSkid.getSkidReach(reachChecker, route, profile.distances, TerminalSkid.MAX_TRIGGER_DISTANCE);
+            double skidDistance = TerminalSkid.getScriptedSkidDistance(profile, reach, SKID_CRUISE_SPEED, 0, GroundAutopilot.DEFAULT_SKID_BRAKING);
+            drive = new SimDrive.Result();
+            int start = route.poses.size() - 1;
+            for (int i = 0; i < route.poses.size(); ++i) {
+                Route.Pose pose = route.poses.get(i);
+                drive.nearestToPlayer = Math.min(drive.nearestToPlayer, gaps.getNearestDistance(pose.x, pose.z, pose.yaw));
+                if (length - profile.distances[i] <= skidDistance && profile.speeds[i] >= VehicleSummonJob.MIN_SKID_ENTRY_SPEED) {
+                    start = i;
+                    drive.skidded = true;
+                    drive.skidEntrySpeed = profile.speeds[i];
+                    drive.skidDistance = length - profile.distances[i];
+                    break;
+                }
+            }
+            if (drive.skidded) {
+                Route.Pose from = route.poses.get(start);
+                SimDrive.followSkid(drive, from.x, from.z, from.yaw, from.y, route.getEnd(), checker, gaps);
+            }
+            scorecard.put(name, "arrived", 1);
+            scorecard.put(name, "seconds", getPlannedSeconds(profile));
+        }
+        scorecard.put(name, "nearestToPlayer", drive.nearestToPlayer);
+        scorecard.put(name, "skidEntrySpeed", drive.skidded ? drive.skidEntrySpeed : 0);
+        scorecard.put(name, "skidDistance", drive.skidded ? drive.skidDistance : 0);
+        scorecard.put(name, "skidClipped", drive.skidClipped);
+    }
+
+    /**How long the speeds planned would take to drive, in seconds.**/
+    private static double getPlannedSeconds(SpeedProfile profile) {
+        double seconds = 0;
+        for (int i = 1; i < profile.speeds.length; ++i) {
+            double speed = (profile.speeds[i] + profile.speeds[i - 1]) / 2;
+            seconds += (profile.distances[i] - profile.distances[i - 1]) / Math.max(speed, 0.1);
+        }
+        return seconds;
     }
 
     private static void scoreDrive(Scorecard scorecard, String name, SimDrive.Result drive) {

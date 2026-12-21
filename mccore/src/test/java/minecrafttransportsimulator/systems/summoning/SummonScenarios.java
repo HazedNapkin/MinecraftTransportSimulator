@@ -328,8 +328,13 @@ final class SummonScenarios {
 
     /**How the summon job sets planning up for the vehicle at the place.**/
     static RoutePlanner.Settings settings(Place place, Vehicle vehicle) {
+        return settings(place, vehicle, getCruiseSpeed());
+    }
+
+    /**As {@link #settings(Place, Vehicle)}, for a vehicle driving in at the cruise speed, in m/s, as it does arriving in a skid.**/
+    static RoutePlanner.Settings settings(Place place, Vehicle vehicle, double cruiseSpeed) {
         RoutePlanner.Settings settings = new RoutePlanner.Settings();
-        settings.cruiseSpeed = getCruiseSpeed();
+        settings.cruiseSpeed = cruiseSpeed;
         settings.turnRadius = VehicleSummonJob.TURN_RADIUS_MARGIN * vehicle.kinematics.getTurnRadius(VehicleSummonJob.TURN_SPEED);
         settings.allowReverse = place.start != null && !place.skidSteer;
         settings.allowPivot = place.skidSteer;
@@ -362,8 +367,13 @@ final class SummonScenarios {
      * once for {@link Long#MAX_VALUE}.  What it finds mustn't depend on the slices.
      */
     static Plan plan(Place place, Vehicle vehicle, long sliceNanos) {
+        return plan(place, vehicle, sliceNanos, getCruiseSpeed());
+    }
+
+    /**As {@link #plan(Place, Vehicle, long)}, for a vehicle driving in at the cruise speed, in m/s.**/
+    static Plan plan(Place place, Vehicle vehicle, long sliceNanos, double cruiseSpeed) {
         Plan plan = new Plan();
-        plan.settings = settings(place, vehicle);
+        plan.settings = settings(place, vehicle, cruiseSpeed);
         plan.counter = new CountingTerrain(place.terrain);
         long allocatedBefore = getAllocatedBytes();
         long start = System.nanoTime();

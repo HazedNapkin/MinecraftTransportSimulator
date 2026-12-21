@@ -69,11 +69,28 @@ final class VehicleSummonJob {
     /**Default approach speed for skid / scripted arrival modes, in km/h, if summonSkidSpeed is unset.**/
     static final double DEFAULT_SKID_SPEED = 60;
     /**Maximum lateral acceleration planned in turns for skid / scripted arrival modes, in m/s^2.**/
-    private static final double SKID_SIDE_ACCELERATION = 8.0;
+    static final double SKID_SIDE_ACCELERATION = 8.0;
     /**Minimum speed to enter a scripted terminal skid, in m/s.**/
-    private static final double MIN_SKID_ENTRY_SPEED = 3.0;
+    static final double MIN_SKID_ENTRY_SPEED = 3.0;
     /**Safety timeout for the terminal skid phase, in ticks.**/
     private static final int MAX_SKID_TIMEOUT = 70;
+    /**
+     * How short of something in its way a skid cut short stops, in blocks, as {@link GiveWay} stops a driven vehicle,
+     * and how much nearer than the stop already planned it must be before the skid is cut again, so it isn't restarted
+     * every tick for the same thing.
+     */
+    private static final double SKID_STOP_GAP = 1;
+    private static final double SKID_RECUT_STEP = 0.25;
+    /**
+     * How far the caller may move from where they stood when the skid's tail-out was checked to miss them, in blocks,
+     * before the tail's swing is kept clear of them too.  Where they stood was checked at the goal pose by pose.
+     */
+    private static final double SKID_CALLER_MOVED = 0.5;
+    /**
+     * How far from its goal a vehicle the ground autopilot has finished with may be, in blocks, and still have arrived.
+     * The autopilot moves it to the goal exactly unless something stopped it, so further off than this, it was stopped.
+     */
+    private static final double SCRIPTED_ARRIVE_TOLERANCE = 1;
     /**
      * Speed routes plan their turns for, in m/s.  Vehicles steer less the faster they go, so the
      * drive slows to this before turns to make them as tight as planned.
@@ -315,6 +332,18 @@ final class VehicleSummonJob {
     private double lastAlong;
     private double lastRudder;
     private boolean lastWaiting;
+
+    //Skidding to a stop, in the skid and scripted arrival modes.
+    /**Which way the tail swings out (+1 left, -1 right, 0 straight), up to how many degrees, and where the caller was when that was checked.**/
+    private double skidDir;
+    private double skidAngle;
+    private Point3D skidCaller;
+    /**Where along the route the skid under way stops, in blocks from its start.**/
+    private double skidStopAlong;
+    /**How far from the end of the route being driven a skid to the stop may start, in blocks: see {@link TerminalSkid#getSkidReach}.**/
+    private double skidReach;
+    /**True if the skid under way was cut short of something in its way, so it drives on with the real controls after, rather than having arrived.**/
+    private boolean skidCutShort;
 
     /**How far along the route the vehicle can get, in blocks from its start, before a block put in its way since it was planned, or -1 if nothing's been.**/
     private double terrainBlockedAt = -1;
@@ -731,13 +760,18 @@ final class VehicleSummonJob {
         return pitch > 0 ? pitch : GroundAutopilot.DEFAULT_SKID_PITCH;
     }
 
+    /**
+     * How far from the end of the route being driven a skid to the stop may start, in blocks: as far back as the
+     * straight line the autopilot skids along to the goal misses everything, and the caller where they were meant to be.
+     */
+    private double getSkidReach() {
+        PoseChecker checker = new PoseChecker(newTerrain(), shape);
+        checker.keepClear(planCenter, PLAYER_RADIUS);
+        return TerminalSkid.getSkidReach(checker, route, profile.distances, Math.max(TerminalSkid.MAX_TRIGGER_DISTANCE, vehicle.getSummonSkidDistance()));
+    }
+
     private double getSkidTriggerDistance(double speed) {
-        double configured = vehicle.getSummonSkidDistance();
-        if (configured > 0) {
-            return configured;
-        }
-        double braking = Math.max(4.0, getSkidBraking());
-        return Math.max(6.0, Math.min(18.0, speed * speed / (2.0 * braking) * 1.15));
+        return TerminalSkid.getTriggerDistance(speed, vehicle.getSummonSkidDistance(), getSkidBraking());
     }
 
     /**
@@ -1074,6 +1108,7 @@ final class VehicleSummonJob {
             startSpeed = getSpeed();
         }
         profile = SpeedProfile.plan(route, kinematics, settings, startSpeed);
+        skidReach = arrivalMode != ArrivalMode.NORMAL && trailer == null ? getSkidReach() : 0;
         spawnSpeed = route.placed && SPAWN_MOVING && trailer == null ? profile.speeds[0] : 0;
     }
 
@@ -1255,11 +1290,13 @@ final class VehicleSummonJob {
         vehicle.beginDriving();
         driveReport = world.isDebugEnabled() ? new SummonDriveReport(route, profile, getCruiseSpeed(), profile.speeds[0]) : null;
         if (arrivalMode == ArrivalMode.SCRIPTED && trailer == null && route.poses.size() >= 2) {
-            double skidAngle = getSkidAngle();
-            double skidDir = chooseSkidDirection(skidAngle);
+            //The autopilot skids to the stop by itself at the end: choose how now, for where the caller is meant to be.
+            chooseSkid(planCenter);
             double skidBraking = getSkidBraking();
-            double skidDist = getSkidTriggerDistance(getCruiseSpeed());
-            GroundAutopilot.ScriptedRoute scripted = GroundAutopilot.ScriptedRoute.from(route, profile, skidDir, skidDir != 0 ? skidAngle : 0, skidBraking, skidDist, getSkidRoll(), getSkidPitch());
+            double skidDist = TerminalSkid.getScriptedSkidDistance(profile, skidReach, getCruiseSpeed(), vehicle.getSummonSkidDistance(), getSkidBraking());
+            skidStopAlong = profile.distances[profile.distances.length - 1];
+            skidCutShort = false;
+            GroundAutopilot.ScriptedRoute scripted = GroundAutopilot.ScriptedRoute.from(route, profile, skidDir, skidAngle, skidBraking, skidDist, getSkidRoll(), getSkidPitch());
             vehicle.startScriptedRoute(scripted, 0, Math.max(getSpeed(), profile.speeds[0]));
             setPhase(Phase.SCRIPTED_DRIVE);
         }
@@ -1349,12 +1386,17 @@ final class VehicleSummonJob {
         }
         //Option A: hand off the final stretch to the scripted terminal skid controller.
         boolean lastLeg = !command.reverse && !command.pivot && command.remaining <= command.legRemaining + 1e-6;
-        if (arrivalMode == ArrivalMode.SKID && trailer == null && lastLeg && speed >= MIN_SKID_ENTRY_SPEED && command.remaining <= getSkidTriggerDistance(speed)) {
-            double skidAngle = getSkidAngle();
-            double skidDir = chooseSkidDirection(skidAngle);
-            vehicle.startSkid(route.goal.x, route.goal.z, route.goal.yaw, speed, skidDir, skidDir != 0 ? skidAngle : 0, getSkidBraking(), getSkidRoll(), getSkidPitch());
-            setPhase(Phase.SKID);
-            return false;
+        if (arrivalMode == ArrivalMode.SKID && trailer == null && lastLeg && speed >= MIN_SKID_ENTRY_SPEED && command.remaining <= Math.min(skidReach, getSkidTriggerDistance(speed))) {
+            chooseSkid(player.getPosition());
+            double stopAlong = profile.distances[profile.distances.length - 1];
+            //Only skid if nothing's where it'd skid through: once it's skidding, it can stop shorter, but not wait.
+            if (findSkidBlocked(player, command.along, stopAlong) < 0) {
+                vehicle.startSkid(route.goal.x, route.goal.z, route.goal.yaw, speed, skidDir, skidAngle, getSkidBraking(), getSkidRoll(), getSkidPitch());
+                skidStopAlong = stopAlong;
+                skidCutShort = false;
+                setPhase(Phase.SKID);
+                return false;
+            }
         }
         DriveControls.Controls controls = driver.update(command, speed, vehicle.isGoingInReverse(), shifting);
         if (controls.park) {
@@ -1376,16 +1418,121 @@ final class VehicleSummonJob {
         return checkProgress(player, position);
     }
 
-    /**Runs Phase.SKID (Option A terminal scripted skid-to-stop).**/
+    /**
+     * Runs Phase.SKID: the ground autopilot skids the vehicle to a stop.  If the caller or anything else turns up where
+     * it's still to skid through, the skid is cut short of them, as the autopilot can't wait mid-skid, and once it's
+     * stopped it drives on with the real controls, waiting for them as ever.
+     */
     private boolean skid(ISummonPlayer player) {
+        lastAlong = alongNear(vehicle.getPosition(), lastAlong);
+        if (phaseTicks % OBSTACLE_CHECK_INTERVAL == OBSTACLE_CHECK_TICK) {
+            findObstacles(player, lastAlong, Math.max(0, skidStopAlong - lastAlong));
+        }
+        if (cutSkidShortIfBlocked(player, lastAlong)) {
+            return false;
+        }
         if (vehicle.isGroundAutopilotFinished() || phaseTicks >= MAX_SKID_TIMEOUT) {
             vehicle.stopGroundAutopilot();
-            park();
-            vehicle.triggerArrivalCues();
-            message(player, LanguageSystem.INTERACT_PHONE_ARRIVED);
-            return true;
+            if (skidCutShort) {
+                return driveOnAfterSkid();
+            }
+            return finishAutopilot(player);
         }
         return false;
+    }
+
+    /**
+     * Ends a drive the ground autopilot finished: arrived, parked by the caller, if it got the vehicle to the goal, and
+     * otherwise stuck, as the autopilot moves along the route whether or not the vehicle can, so something stopped it.
+     */
+    private boolean finishAutopilot(ISummonPlayer player) {
+        vehicle.stopGroundAutopilot();
+        if (horizontalDistance(vehicle.getPosition(), route.goal.getGround()) > SCRIPTED_ARRIVE_TOLERANCE) {
+            return onStuck(player);
+        }
+        park();
+        vehicle.triggerArrivalCues();
+        message(player, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        return true;
+    }
+
+    /**
+     * After a skid cut short of something in its way has stopped, drives on along the route with the real controls,
+     * which wait for it to clear, then pull up, or skid again in the skid mode, as for any drive.
+     */
+    private boolean driveOnAfterSkid() {
+        skidCutShort = false;
+        setPhase(Phase.DRIVE);
+        lastProgressPosition.set(vehicle.getPosition());
+        directionChangeTick = 0;
+        return false;
+    }
+
+    /**
+     * Cuts the skid under way short, if the caller or anything else last seen on the road is where it's still to skid
+     * through, to stop {@link #SKID_STOP_GAP} short of them, straight, and returns true if it did.  The autopilot moves
+     * the vehicle where it's told, so it stops there however fast it was going.
+     */
+    private boolean cutSkidShortIfBlocked(ISummonPlayer player, double along) {
+        double blockedAt = findSkidBlocked(player, along, skidStopAlong);
+        if (blockedAt < 0) {
+            return false;
+        }
+        double stopAlong = Math.max(along, blockedAt - SKID_STOP_GAP);
+        if (stopAlong > skidStopAlong - SKID_RECUT_STEP) {
+            return false;
+        }
+        double speed = Math.max(getSpeed(), vehicle.getScriptedSpeed());
+        Route.Pose stop = route.poses.get(poseAtOrBefore(stopAlong));
+        vehicle.stopGroundAutopilot();
+        skidDir = 0;
+        skidAngle = 0;
+        vehicle.startSkid(stop.x, stop.z, stop.yaw, speed, 0, 0, getSkidBraking(), getSkidRoll(), getSkidPitch());
+        skidStopAlong = profile.distances[poseAtOrBefore(stopAlong)];
+        skidCutShort = true;
+        setPhase(Phase.SKID);
+        return true;
+    }
+
+    /**
+     * Where along the route, in blocks from its start, a skid from along to stopAlong would first come near the caller
+     * or anything else last seen on the road, or -1 if it wouldn't.  The tail swings out to the side in a skid, so that
+     * much more is kept clear, except round where the caller stood when it was checked the tail misses them.
+     */
+    private double findSkidBlocked(ISummonPlayer player, double along, double stopAlong) {
+        double lookahead = Math.max(0, stopAlong - along);
+        double swing = skidDir != 0 ? TerminalSkid.getTailSwing(shape, skidAngle) : 0;
+        Point3D caller = player.getPosition();
+        double callerSwing = skidCaller != null && skidCaller.isDistanceToCloserThan(caller, SKID_CALLER_MOVED) ? 0 : swing;
+        double blocked = GiveWay.findBlocked(route, profile.distances, shape, along, lookahead, caller.x, caller.y, caller.z, PLAYER_RADIUS + callerSwing, PLAYER_HEIGHT);
+        for (double[] box : obstacles) {
+            double at = GiveWay.findBlocked(route, profile.distances, shape, along, lookahead, box[0], box[1], box[2], box[3], box[4], box[5], OBSTACLE_MARGIN + swing);
+            if (at >= 0 && (blocked < 0 || at < blocked)) {
+                blocked = at;
+            }
+        }
+        return blocked;
+    }
+
+    /**How far along the route, in blocks from its start, the pose nearest the position is, looking on from along.**/
+    private double alongNear(Point3D position, double along) {
+        int best = poseAtOrBefore(along);
+        double bestDistance = Double.MAX_VALUE;
+        for (int i = best; i < route.poses.size(); ++i) {
+            Route.Pose pose = route.poses.get(i);
+            double distance = (pose.x - position.x) * (pose.x - position.x) + (pose.z - position.z) * (pose.z - position.z);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+        return Math.max(along, profile.distances[best]);
+    }
+
+    /**The index of the last pose of the route at or before along, in blocks from its start.**/
+    private int poseAtOrBefore(double along) {
+        int index = Arrays.binarySearch(profile.distances, along);
+        return index >= 0 ? index : Math.max(0, -index - 2);
     }
 
     /**Runs Phase.SCRIPTED_DRIVE (Option B full scripted ground autopilot with GiveWay safety).**/
@@ -1399,14 +1546,19 @@ final class VehicleSummonJob {
             vehicle.sendDebugMarkers(planMarkers);
         }
         if (vehicle.isGroundAutopilotFinished()) {
-            vehicle.stopGroundAutopilot();
-            park();
-            vehicle.triggerArrivalCues();
-            message(player, LanguageSystem.INTERACT_PHONE_ARRIVED);
-            return true;
+            return finishAutopilot(player);
         }
         double along = vehicle.getScriptedAlong();
         double speed = vehicle.getScriptedSpeed();
+        lastAlong = along;
+        if (vehicle.isInTerminalSkid()) {
+            //Skidding to the stop, it can't pause to wait, so anything that turns up in its way cuts the skid short.
+            if (phaseTicks % OBSTACLE_CHECK_INTERVAL == OBSTACLE_CHECK_TICK) {
+                findObstacles(player, along, Math.max(0, skidStopAlong - along));
+            }
+            cutSkidShortIfBlocked(player, along);
+            return false;
+        }
         double lookahead = giveWay.getLookahead(speed * speed / (2.0 * Math.max(4.0, getSkidBraking())));
         Point3D playerPos = player.getPosition();
         double playerBlocked = GiveWay.findBlocked(route, profile.distances, shape, along, lookahead, playerPos.x, playerPos.y, playerPos.z, PLAYER_RADIUS, PLAYER_HEIGHT);
@@ -1434,8 +1586,20 @@ final class VehicleSummonJob {
         }
         boolean waiting = way == GiveWay.State.WAITING || otherWay == GiveWay.State.WAITING;
         vehicle.setScriptedPaused(waiting);
+        Point3D position = vehicle.getPosition();
         if (waiting) {
+            //Waiting for them isn't being stuck, and the time it takes isn't the drive's.
             ++driveTimeout;
+            lastProgressPosition.set(position);
+            directionChangeTick = phaseTicks;
+        } else if (phaseTicks % STUCK_CHECK_INTERVAL == 0) {
+            //The autopilot moves along the route whether or not the vehicle can, so check it really is.
+            boolean stuck = phaseTicks - directionChangeTick >= STUCK_CHECK_INTERVAL && lastProgressPosition.isDistanceToCloserThan(position, 1.5);
+            lastProgressPosition.set(position);
+            if (stuck) {
+                vehicle.stopGroundAutopilot();
+                return onStuck(player);
+            }
         }
         if (phaseTicks > driveTimeout) {
             vehicle.stopGroundAutopilot();
@@ -1445,39 +1609,14 @@ final class VehicleSummonJob {
     }
 
     /**
-     * Picks whether the terminal skid swings the tail left (+1), right (-1), or stays straight (0) in tight spaces.
-     * Checks swept clearance around the goal pose so a tail-out powerslide never clips walls or the player.
+     * Works out how the vehicle skids to its stop at the goal, for the caller where given: which way the tail swings
+     * out, if it can without hitting anything or coming near them, and how far.
      */
-    private double chooseSkidDirection(double peakAngle) {
-        if (peakAngle <= 5 || route == null || route.goal == null) {
-            return 0;
-        }
-        //Prefer swinging the tail away from the player so the door sweeps cleanly toward them.
-        RouteGoal goal = route.goal;
-        double toPlayerYaw = yawTowards(goal.getGround(), planCenter);
-        double playerSide = RotationMatrix.clampAngle(toPlayerYaw - goal.yaw);
-        double preferred = playerSide >= 0 ? -1 : 1;
-        PoseChecker checker = new PoseChecker(newTerrain(), shape);
-        checker.keepClear(planCenter, PLAYER_RADIUS);
-        if (canSweepSkid(checker, goal, preferred, peakAngle)) {
-            return preferred;
-        }
-        if (canSweepSkid(checker, goal, -preferred, peakAngle)) {
-            return -preferred;
-        }
-        return 0;
-    }
-
-    /**Checks whether the vehicle shape fits through the swept yaw range of a terminal skid at the goal.**/
-    private boolean canSweepSkid(PoseChecker checker, RouteGoal goal, double dir, double peakAngle) {
-        int steps = Math.max(3, (int) Math.ceil(peakAngle / 15.0));
-        for (int i = 1; i <= steps; ++i) {
-            double yaw = RotationMatrix.clampAngle(goal.yaw + dir * peakAngle * i / steps);
-            if (!checker.canDrive(goal.x, goal.y, goal.z, yaw)) {
-                return false;
-            }
-        }
-        return true;
+    private void chooseSkid(Point3D caller) {
+        double peak = getSkidAngle();
+        skidCaller = caller.copy();
+        skidDir = TerminalSkid.chooseDirection(new PoseChecker(newTerrain(), shape), route.goal, caller, peak);
+        skidAngle = skidDir != 0 ? peak : 0;
     }
 
     /**Does what the controls say to the vehicle.**/

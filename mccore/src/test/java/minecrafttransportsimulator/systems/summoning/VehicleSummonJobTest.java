@@ -62,10 +62,14 @@ public class VehicleSummonJobTest {
         boolean done;
 
         Call(FakeSummonWorld world, FakeSummonPlayer player, FakeSummonVehicle vehicle) {
+            this(world, player, vehicle, ArrivalMode.NORMAL);
+        }
+
+        Call(FakeSummonWorld world, FakeSummonPlayer player, FakeSummonVehicle vehicle, ArrivalMode mode) {
             this.world = world;
             this.player = player;
             this.vehicleID = vehicle.phoneID;
-            this.job = new VehicleSummonJob(world, player.id, vehicleID, "test");
+            this.job = new VehicleSummonJob(world, player.id, vehicleID, "test", mode);
         }
 
         /**Runs a server tick: the job's, then the world's.**/
@@ -307,8 +311,16 @@ public class VehicleSummonJobTest {
      * Returns where they were.
      */
     private static Point3D stepIntoTheWay(Call call, double ahead) {
-        call.runTo(Phase.DRIVE);
-        for (int i = 0; i < 10; ++i) {
+        return stepIntoTheWay(call, Phase.DRIVE, 10, ahead);
+    }
+
+    /**
+     * As {@link #stepIntoTheWay(Call, double)}, once the call has been driving in the phase for the ticks, for the
+     * arrival modes that drive in their own.
+     */
+    private static Point3D stepIntoTheWay(Call call, Phase driving, int ticks, double ahead) {
+        call.runTo(driving);
+        for (int i = 0; i < ticks; ++i) {
             call.tick();
         }
         Route route = call.job.getRoute();
@@ -321,7 +333,7 @@ public class VehicleSummonJobTest {
             }
         }
         int index = nearest + (int) Math.round(ahead / 0.5);
-        assertTrue("route long enough to step into", index < route.poses.size() - 10);
+        assertTrue("route long enough to step into: " + route.poses.size() + " poses, stepping in at " + index, index < route.poses.size() - 10);
         Route.Pose pose = route.poses.get(index);
         Point3D from = call.player.position.copy();
         call.player.position.set(pose.x, pose.y, pose.z);
@@ -1755,6 +1767,7 @@ public class VehicleSummonJobTest {
             assertFalse(what + ": still driven", vehicle.isMarkedDriving());
             assertFalse(what + ": still flown", vehicle.isFlown());
             assertEquals(what + ": throttle", 0, vehicle.throttle, 0);
+            assertFalse(what + ": ground autopilot still on", vehicle.isGroundAutopilotActive());
             if (cutOff.equals("fail")) {
                 assertLastMessage(call, LanguageSystem.INTERACT_PHONE_FAILED);
             } else if (cutOff.equals("someone else gets in")) {
@@ -1824,5 +1837,197 @@ public class VehicleSummonJobTest {
             assertTrue("noticed", call.runUntil(() -> call.job.getRechecksBlocked() > 0));
             return call;
         });
+    }
+
+    //-----ARRIVAL MODES-----
+
+    /**The arrival modes that end in a skid to the stop, which the autopilot can't pause.**/
+    private static final ArrivalMode[] SKIDDING_MODES = { ArrivalMode.SKID, ArrivalMode.SCRIPTED };
+
+    /**Flat open ground as {@link #openGround(double)}, with the car let arrive every way and called to arrive the way given.**/
+    private static Call openGround(double distance, ArrivalMode mode) {
+        FakeSummonWorld world = new FakeSummonWorld(FakeTerrain.flat(150));
+        FakeSummonPlayer player = world.addPlayer(0.5, 0, 0.5);
+        FakeSummonVehicle vehicle = world.addVehicle(car(), distance + 0.5, 0.5, 0);
+        vehicle.allowedArrivalModesMask = ArrivalMode.ALL_MASK;
+        return new Call(world, player, vehicle, mode);
+    }
+
+    /**Runs a call until the vehicle is skidding to its stop, failing if it never does.**/
+    private static void runToSkid(Call call) {
+        assertTrue("skidding", call.runUntil(() -> isSkidding(call)));
+    }
+
+    /**True if the vehicle is skidding to its stop.  It isn't there at all while it's being moved.**/
+    private static boolean isSkidding(Call call) {
+        FakeSummonVehicle vehicle = call.vehicle();
+        return vehicle != null && vehicle.isInTerminalSkid();
+    }
+
+    /**The index of the route's pose nearest the vehicle.**/
+    private static int nearestPose(Call call) {
+        Route route = call.job.getRoute();
+        Point3D position = call.vehicle().getPosition();
+        int nearest = 0;
+        for (int i = 0; i < route.poses.size(); ++i) {
+            Route.Pose pose = route.poses.get(i);
+            if (Math.hypot(pose.x - position.x, pose.z - position.z) < Math.hypot(route.poses.get(nearest).x - position.x, route.poses.get(nearest).z - position.z)) {
+                nearest = i;
+            }
+        }
+        return nearest;
+    }
+
+    @Test
+    public void skiddingModesSkidToAStopByThePlayer() {
+        for (ArrivalMode mode : SKIDDING_MODES) {
+            Call call = openGround(FAR, mode);
+            boolean[] skidded = { false };
+            call.runUntil(() -> {
+                skidded[0] |= isSkidding(call);
+                return false;
+            });
+            assertTrue(mode + ": finished", call.done);
+            assertTrue(mode + ": skidded", skidded[0]);
+            assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+            assertTrue(mode + ": near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+            assertFalse(mode + ": ground autopilot still on", call.vehicle().isGroundAutopilotActive());
+            call.checkSafe();
+        }
+    }
+
+    @Test
+    public void cutOffWhileSkiddingLeavesItParked() {
+        for (ArrivalMode mode : SKIDDING_MODES) {
+            checkCutOffs(mode + " skidding to a stop", () -> {
+                Call call = openGround(FAR, mode);
+                runToSkid(call);
+                call.tick();
+                return call;
+            });
+        }
+    }
+
+    @Test
+    public void cutOffWhileDrivingScriptedLeavesItParked() {
+        checkCutOffs("driving scripted", () -> {
+            Call call = openGround(FAR, ArrivalMode.SCRIPTED);
+            call.runTo(Phase.SCRIPTED_DRIVE);
+            for (int i = 0; i < 10; ++i) {
+                call.tick();
+            }
+            return call;
+        });
+        checkCutOffs("waiting while driving scripted", () -> {
+            Call call = openGround(FAR, ArrivalMode.SCRIPTED);
+            stepIntoTheWay(call, Phase.SCRIPTED_DRIVE, 1, SCRIPTED_STEP_IN_AHEAD);
+            for (int i = 0; i < 40; ++i) {
+                call.tick();
+            }
+            return call;
+        });
+    }
+
+    @Test
+    public void unloadedWhileSkiddingOrDrivingScriptedLosesContact() {
+        for (ArrivalMode mode : SKIDDING_MODES) {
+            for (boolean skidding : new boolean[] { false, true }) {
+                Call call = openGround(FAR, mode);
+                if (skidding) {
+                    runToSkid(call);
+                } else {
+                    call.runTo(mode == ArrivalMode.SCRIPTED ? Phase.SCRIPTED_DRIVE : Phase.DRIVE);
+                }
+                call.vehicle().valid = false;
+                call.tick();
+                assertTrue(mode + (skidding ? " skidding" : " driving") + ": finished", call.done);
+                assertLastMessage(call, LanguageSystem.INTERACT_PHONE_LOSTCONTACT);
+            }
+        }
+    }
+
+    /**
+     * How far ahead the player steps into the way of a scripted drive, in blocks: further than the autopilot takes to
+     * stop from the speed it drives in at, as {@link #STEP_IN_AHEAD} is for a driven one.
+     */
+    private static final double SCRIPTED_STEP_IN_AHEAD = 20;
+
+    @Test
+    public void callerSteppingIntoTheWayIsWaitedForWhenScripted() {
+        Call call = openGround(FAR, ArrivalMode.SCRIPTED);
+        Point3D from = stepIntoTheWay(call, Phase.SCRIPTED_DRIVE, 1, SCRIPTED_STEP_IN_AHEAD);
+        double nearest = Double.MAX_VALUE;
+        for (int i = 0; i < 20 * 8; ++i) {
+            call.tick();
+            assertFalse("finished while they were in the way", call.done);
+            nearest = Math.min(nearest, nearestToPlayer(call));
+        }
+        assertEquals("waiting", Phase.SCRIPTED_DRIVE, call.job.getPhase());
+        assertEquals("stopped", 0, call.vehicle().getSpeed(), 0.05);
+        assertTrue("came " + nearest + " from them", nearest > PLAYER_RADIUS);
+        call.player.position.set(from.x, from.y, from.z);
+        call.finish();
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+        call.checkSafe();
+    }
+
+    /**How far ahead of the front of a skidding vehicle the player steps into its way, in blocks.**/
+    private static final double SKID_STEP_IN_AHEAD = 2.5;
+
+    @Test
+    public void callerSteppingIntoASkidIsNotRunOver() {
+        for (ArrivalMode mode : SKIDDING_MODES) {
+            Call call = openGround(FAR, mode);
+            runToSkid(call);
+            //Onto the route just ahead of it, too near to stop by braking: a skid can't, but it can be cut short.
+            Route route = call.job.getRoute();
+            int ahead = (int) Math.ceil((call.vehicle().type.shape.front + SKID_STEP_IN_AHEAD) / 0.5);
+            Route.Pose pose = route.poses.get(Math.min(route.poses.size() - 1, nearestPose(call) + ahead));
+            Point3D from = call.player.position.copy();
+            call.player.position.set(pose.x, pose.y, pose.z);
+            double nearest = Double.MAX_VALUE;
+            for (int i = 0; i < 20 * 4; ++i) {
+                call.tick();
+                assertFalse(mode + ": finished while they were in the way", call.done);
+                nearest = Math.min(nearest, nearestToPlayer(call));
+            }
+            assertTrue(mode + ": came " + nearest + " from them", nearest > PLAYER_RADIUS);
+            assertEquals(mode + ": stopped", 0, call.vehicle().getSpeed(), 0.05);
+            //They step back.  It drives on and pulls up by them.
+            call.player.position.set(from.x, from.y, from.z);
+            call.finish();
+            assertLastMessage(call, LanguageSystem.INTERACT_PHONE_ARRIVED);
+            assertTrue(mode + ": near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE);
+            call.checkSafe();
+        }
+    }
+
+    @Test
+    public void terminalSkidSwingAndStartDistance() {
+        //How far the tail swings, which is kept clear in a skid, and how far out a skid starts.
+        SummonScenarios.Vehicle car = car();
+        assertTrue("tail swings", TerminalSkid.getTailSwing(car.shape, 65) > 1);
+        assertEquals("no swing straight", 0, TerminalSkid.getTailSwing(car.shape, 0), 0);
+        assertEquals("pack's distance", 9, TerminalSkid.getTriggerDistance(20, 9, 10), 0);
+        assertEquals("near enough", TerminalSkid.MIN_TRIGGER_DISTANCE, TerminalSkid.getTriggerDistance(1, 0, 10), 0);
+        assertEquals("not too far", TerminalSkid.MAX_TRIGGER_DISTANCE, TerminalSkid.getTriggerDistance(40, 0, 10), 0);
+    }
+
+    @Test
+    public void scriptedDriveStoppedOnTheWayIsStuckNotArrived() {
+        //The autopilot goes on along its route whether or not the vehicle can, so being held back mustn't count as arriving.
+        Call call = openGround(FAR, ArrivalMode.SCRIPTED);
+        call.runTo(Phase.SCRIPTED_DRIVE);
+        for (int i = 0; i < 10; ++i) {
+            call.tick();
+        }
+        call.vehicle().jammed = true;
+        call.finish();
+        assertTrue("replanned", call.phasesSeen.contains(Phase.REPLAN));
+        assertLastMessage(call, LanguageSystem.INTERACT_PHONE_STUCKTELEPORT);
+        call.vehicle().jammed = false;
+        assertTrue("near the player, " + call.distanceToPlayer(), call.distanceToPlayer() < ARRIVED_DISTANCE + PLACEMENT_EXTRA);
+        call.checkSafe();
     }
 }

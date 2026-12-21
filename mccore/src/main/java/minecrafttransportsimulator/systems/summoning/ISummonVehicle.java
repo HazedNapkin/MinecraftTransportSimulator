@@ -128,6 +128,11 @@ interface ISummonVehicle extends IDrivenVehicle {
         return true;
     }
 
+    /**True while the ground autopilot is skidding it to a stop, which it can't pause: see {@link GroundAutopilot#isInTerminalSkid}.**/
+    default boolean isInTerminalSkid() {
+        return false;
+    }
+
     default double getScriptedAlong() {
         return 0;
     }
